@@ -319,15 +319,26 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   const openNow = () => !!OPEN_UNTIL && Date.parse(OPEN_UNTIL) > Date.now();
   const canArrange = () => editOn() || (SELF && openNow());
   const boardId = (V, key) => V.id + "__" + key.replace(/:/g, "-");
-  const BOARD_H = 0.75;   // every board is 4:3 and fills the panel width
-  const fitItem = it => { it.w = Math.max(0.06, Math.min(it.w, 1, BOARD_H / it.ar)); it.x = Math.max(0, Math.min(1 - it.w, it.x)); it.y = Math.max(0, Math.min(BOARD_H - it.w * it.ar, it.y)); return it; };
-  const normBoard = b => { if (!b) return null; const f = b.h > BOARD_H ? BOARD_H / b.h : 1;
-    return {h: BOARD_H, items: (b.items || []).map(it => fitItem({...it, x: it.x * f, y: it.y * f, w: it.w * f}))}; };
+  // A board fills the slide below its text. Each photo box is a fraction of the board's width (x, w) and height (y, h),
+  // so the whole arrangement grows with the panel. Photos fill their box (cover): never stretched, at most cropped a little.
+  const clamp01 = v => Math.max(0, Math.min(1, v));
+  const fitItem = it => { it.w = Math.max(0.04, Math.min(1, it.w)); it.h = Math.max(0.04, Math.min(1, it.h));
+    it.x = clamp01(Math.min(1 - it.w, it.x)); it.y = clamp01(Math.min(1 - it.h, it.y)); return it; };
+  // boards saved by the earlier version (x, y, w relative to the width, b.h = height / width) are converted when read
+  const normBoard = b => { if (!b) return null; const bh = b.h || 0.75;
+    return {v: 2, items: (b.items || []).map(it => fitItem(b.v === 2 && it.h != null ? {...it} : {...it, y: it.y / bh, h: it.w * it.ar / bh}))}; };
   const boardOf = (V, key) => normBoard(CANVAS[boardId(V, key)]);
-  const itemCss = (it, h) => `left:${it.x * 100}%;top:${it.y / h * 100}%;width:${it.w * 100}%;height:${it.w * it.ar / h * 100}%;z-index:${(it.z || 0) + 10}${it.rot ? `;transform:rotate(${it.rot}deg)` : ""}`;
-  const boardHtml = (V, key) => { const b = boardOf(V, key); if (!b || !b.items || !b.items.length) return "";
-    return `<div class="board" style="aspect-ratio:1/${b.h}">${[...b.items].sort((a, c) => (a.z || 0) - (c.z || 0)).map(it =>
-      `<button type="button" class="bi" style="${itemCss(it, b.h)}" aria-label="Powiększ zdjęcie"><img loading="lazy" src="/_blob/${esc(it.id)}" alt="" data-credit="${esc(it.author || "")}">${it.author ? `<span class="bcr">fot. ${esc(it.author)}</span>` : ""}</button>`).join("")}</div>`; };
+  const itemCss = it => `left:${it.x * 100}%;top:${it.y * 100}%;width:${it.w * 100}%;height:${it.h * 100}%;z-index:${(it.z || 0) + 10}${it.rot ? `;transform:rotate(${it.rot}deg)` : ""}`;
+  const boardHtml = (V, key) => { const b = boardOf(V, key); if (!b || !b.items.length) return "";
+    return `<div class="board">${[...b.items].sort((a, c) => (a.z || 0) - (c.z || 0)).map(it =>
+      `<button type="button" class="bi" style="${itemCss(it)}" aria-label="Powiększ zdjęcie"><img loading="lazy" src="/_blob/${esc(it.id)}" alt="" data-credit="${esc(it.author || "")}">${it.author ? `<span class="bcr">fot. ${esc(it.author)}</span>` : ""}</button>`).join("")}</div>`; };
+  // the shape (height / width) the board has on its slide right now: the editor uses the same shape, just larger
+  const slideAspect = key => { const sec = stepsEl.querySelector(`[data-key="${CSS.escape(key)}"]`); if (!sec) return 0.75;
+    let bd = sec.querySelector(".board"), probe = null, grid = null;
+    if (!bd) { const host = sec.querySelector(":scope > .over") || sec; grid = sec.querySelector(":scope > .ph"); if (grid) grid.style.display = "none";
+      probe = bd = document.createElement("div"); bd.className = "board"; host.insertBefore(bd, host.querySelector(":scope > .stools")); }
+    const r = bd.getBoundingClientRect(); if (probe) { probe.remove(); if (grid) grid.style.display = ""; }
+    return r.width > 60 && r.height > 60 ? r.height / r.width : 0.75; };
   const slidePhotos = (V, key, stop, ph) => {
     const bd = boardHtml(V, key); if (bd) return bd;
     const cfg = (V.slides || {})[key]; if (cfg && cfg.layout === "none") return "";
@@ -1233,8 +1244,8 @@ KYVELI	49	209,4	7"></textarea>
   // ---- board editor: a full-screen sheet, the same board scaled up; changes save themselves ----
   const openBoard = (V, key) => {
     if (boardEditing || !db) return;
-    const id = boardId(V, key), cur = boardOf(V, key);
-    const B = cur ? JSON.parse(JSON.stringify(cur)) : {h: BOARD_H, items: []};
+    const id = boardId(V, key), cur = boardOf(V, key), A = slideAspect(key);
+    const B = cur ? JSON.parse(JSON.stringify(cur)) : {v: 2, items: []};
     boardEditing = id;
     const el = document.createElement("div"); el.className = "bed"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Układanie zdjęć");
     el.innerHTML = `<div class="bed-bar">
@@ -1254,21 +1265,24 @@ KYVELI	49	209,4	7"></textarea>
     document.body.appendChild(el); document.body.classList.add("bed-open");
     const board = el.querySelector("#bed-b"), st = el.querySelector("#bed-s"), selBar = el.querySelector(".bed-sel");
     let sel = null, drag = null, saveT = null, saving = Promise.resolve();
-    const W = () => board.clientWidth;
+    const W = () => board.clientWidth, H = () => board.clientHeight;
+    // a box for a photo of aspect ar: 40% of the board width, at most 60% of its height
+    const boxFor = ar => { let pw = 0.4 * W(), ph = pw * ar; if (ph > 0.6 * H()) { ph = 0.6 * H(); pw = ph / ar; } return {w: pw / W(), h: ph / H()}; };
     const draw = () => {
       const sc = el.querySelector(".bed-scroll"), tr = el.querySelector("#bed-tray"), trH = tr && tr.innerHTML ? tr.offsetHeight + 12 : 0;
-      const avail = Math.min(sc.clientWidth - 32, (sc.clientHeight - 70 - trH) / BOARD_H);
-      board.style.width = Math.max(280, avail) + "px"; board.style.height = Math.max(280, avail) * BOARD_H + "px";
+      const avail = Math.max(280, Math.min(sc.clientWidth - 32, (sc.clientHeight - 70 - trH) / A));
+      board.style.width = avail + "px"; board.style.height = avail * A + "px";
       board.innerHTML = B.items.length ? [...B.items].sort((a, c) => (a.z || 0) - (c.z || 0)).map(it =>
-        `<div class="bit${it.id === sel ? " sel" : ""}" data-id="${esc(it.id)}" style="${itemCss(it, B.h)}" tabindex="0" aria-label="Zdjęcie${it.author ? ", autor " + esc(it.author) : ""}">
+        `<div class="bit${it.id === sel ? " sel" : ""}" data-id="${esc(it.id)}" style="${itemCss(it)}" tabindex="0" aria-label="Zdjęcie${it.author ? ", autor " + esc(it.author) : ""}">
           <img src="/_blob/${esc(it.id)}" alt="" draggable="false">${it.author ? `<span class="bcr">fot. ${esc(it.author)}</span>` : ""}<span class="rz" aria-hidden="true"></span></div>`).join("")
         : `<p class="bed-empty">Tablica jest pusta. Dodaj zdjęcia przyciskiem u góry — potem przeciągnij je, gdzie chcesz.</p>`;
       selBar.hidden = !sel;
     };
     // changes are written 0.7 s after the last edit; closing writes a pending change immediately
     const flush = () => { clearTimeout(saveT); saveT = null; saving = saving.then(async () => {
-        try { await db.doc("canvas/" + id).set({h: BOARD_H, items: B.items.map(it => ({...it, x: +it.x.toFixed(4), y: +it.y.toFixed(4), w: +it.w.toFixed(4)})), updated: new Date().toISOString(), by: uid || null});
-          CANVAS[id] = {h: B.h, items: JSON.parse(JSON.stringify(B.items))}; st.textContent = "Zapisano"; }
+        const items = B.items.map(it => ({...it, x: +it.x.toFixed(4), y: +it.y.toFixed(4), w: +it.w.toFixed(4), h: +it.h.toFixed(4)}));
+        try { await db.doc("canvas/" + id).set({v: 2, h: 1, items, updated: new Date().toISOString(), by: uid || null});
+          CANVAS[id] = {v: 2, h: 1, items: JSON.parse(JSON.stringify(items))}; st.textContent = "Zapisano"; }
         catch (e) { st.textContent = e.status === 403 ? "Tryb otwarty się skończył — zmiany nie zostały zapisane." : e.status === 507 ? "Na serwerze skończyło się miejsce — nie zapisano." : "Nie udało się zapisać — spróbuj jeszcze raz."; }
       }); return saving; };
     const save = () => { clearTimeout(saveT); st.textContent = "Zapisuję…"; saveT = setTimeout(flush, 700); };
@@ -1278,13 +1292,14 @@ KYVELI	49	209,4	7"></textarea>
       const n = e.target.closest(".bit"); if (!n) { select(null); return; }
       e.preventDefault(); select(n.dataset.id); n.focus({preventScroll: true});
       const it = item(n.dataset.id); n.setPointerCapture(e.pointerId);
-      drag = {n, it, mode: e.target.classList.contains("rz") ? "size" : "move", x: e.clientX, y: e.clientY, o: {...it}};
+      drag = {n, it, mode: e.target.classList.contains("rz") ? "size" : "move", x: e.clientX, y: e.clientY, o: {...it}, par: (it.h * H()) / (it.w * W())};
     });
-    board.addEventListener("pointermove", e => { if (!drag) return; const {n, it, o} = drag, dx = (e.clientX - drag.x) / W(), dy = (e.clientY - drag.y) / W();
+    board.addEventListener("pointermove", e => { if (!drag) return; const {n, it, o} = drag, dx = (e.clientX - drag.x) / W(), dy = (e.clientY - drag.y) / H();
       if (drag.mode === "move") { it.x = o.x + dx; it.y = o.y + dy; }
-      else it.w = Math.min(1 - it.x, (BOARD_H - it.y) / it.ar, Math.max(0.06, o.w + dx));
+      else { // resize from the corner keeping the box's shape on screen, and inside the board
+        let w = Math.max(0.04, o.w + dx), h = w * W() * drag.par / H(); const k = Math.min(1, (1 - it.x) / w, (1 - it.y) / h); it.w = w * k; it.h = h * k; }
       fitItem(it);
-      n.style.cssText = itemCss(it, B.h); });
+      n.style.cssText = itemCss(it); });
     const end = () => { if (drag) { drag = null; save(); } };
     board.addEventListener("pointerup", end); board.addEventListener("pointercancel", end);
     // selected photo: order, rotation, removal
@@ -1309,7 +1324,7 @@ KYVELI	49	209,4	7"></textarea>
         try {
           const blob = await shrink(f); const bmp = await createImageBitmap(blob).catch(() => null);
           const ar = bmp ? bmp.height / bmp.width : 0.75; const r = await assets.upload(blob);
-          const w = Math.min(0.4, BOARD_H * 0.7 / ar), it = {id: r.id, t: new Date().toISOString(), x: 0.04 + (k % 6) * 0.08, y: 0.04 + (k % 6) * 0.06, w, ar: +ar.toFixed(4),
+          const it = {id: r.id, t: new Date().toISOString(), x: 0.04 + (k % 6) * 0.08, y: 0.04 + (k % 6) * 0.06, ...boxFor(ar), ar: +ar.toFixed(4),
             z: Math.max(0, ...B.items.map(x => x.z || 0)) + 1, author: author || undefined, by: uid || undefined};
           B.items.push(fitItem(it)); sel = it.id; k++; draw();
         } catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane." : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + f.name : "Nie udało się wysłać: " + f.name; }
@@ -1325,11 +1340,11 @@ KYVELI	49	209,4	7"></textarea>
     // admin: move the selected photo to another slide's board (added there first, then removed here: never lost)
     const mv = el.querySelector("#bed-mv");
     if (mv) mv.addEventListener("change", async () => { const key2 = mv.value, it = item(sel); mv.value = ""; if (!key2 || !it) return;
-      const tid = boardId(V, key2), T = normBoard(CANVAS[tid]) || {h: BOARD_H, items: []}, n = T.items.length;
+      const tid = boardId(V, key2), T = normBoard(CANVAS[tid]) || {v: 2, items: []}, n = T.items.length;
       const moved = fitItem({...it, x: 0.04 + (n % 6) * 0.08, y: 0.04 + (n % 6) * 0.06, z: topZ(T.items), rot: it.rot || 0});
       st.textContent = "Przenoszę…";
-      try { await db.doc("canvas/" + tid).set({h: BOARD_H, items: [...T.items, moved], updated: new Date().toISOString(), by: uid || null});
-        CANVAS[tid] = {h: BOARD_H, items: [...T.items, moved]};
+      try { await db.doc("canvas/" + tid).set({v: 2, h: 1, items: [...T.items, moved], updated: new Date().toISOString(), by: uid || null});
+        CANVAS[tid] = {v: 2, h: 1, items: [...T.items, moved]};
         B.items = B.items.filter(x => x !== it); sel = null; draw(); await flush(); drawTray();
         st.textContent = "Przeniesiono na: " + keyLabel(V, key2); }
       catch (e) { st.textContent = "Nie udało się przenieść — zdjęcie zostaje tutaj."; } });
@@ -1340,7 +1355,7 @@ KYVELI	49	209,4	7"></textarea>
         `<button type="button" data-q="${esc(x.id)}" title="${esc([keyLabel(V, x.key), x.author && "fot. " + x.author].filter(Boolean).join(" · "))}"><img src="/_blob/${esc(x.id)}" alt="Zdjęcie z kolejki${x.author ? ", autor " + esc(x.author) : ""}"></button>`).join("")}` : ""; };
     if (tray) tray.addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (!b) return; const q = SUBS.find(x => x.id === b.dataset.q); if (!q) return;
       const img = new Image(); img.onload = () => { const ar = img.naturalHeight / img.naturalWidth || 0.75, n = B.items.length;
-        B.items.push(fitItem({id: q.id, t: new Date().toISOString(), x: 0.04 + (n % 6) * 0.08, y: 0.04 + (n % 6) * 0.06, w: Math.min(0.4, BOARD_H * 0.7 / ar), ar: +ar.toFixed(4),
+        B.items.push(fitItem({id: q.id, t: new Date().toISOString(), x: 0.04 + (n % 6) * 0.08, y: 0.04 + (n % 6) * 0.06, ...boxFor(ar), ar: +ar.toFixed(4),
           z: topZ(B.items), author: q.author || undefined, by: uid || undefined}));
         sel = q.id; draw(); drawTray(); save(); }; img.src = "/_blob/" + q.id; });
     drawTray(); draw();

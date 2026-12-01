@@ -261,7 +261,15 @@ body.clean.peek .nav,body.clean.peek .menubtn{opacity:1;pointer-events:auto}
 @media(max-width:860px){.nav .ms.hb{display:inline-block;padding:0 12px;font-size:13px}.nav{flex-wrap:wrap;justify-content:flex-end;left:10px}}
 
 /* photo boards: photos placed freely on a slide */
-.board{position:relative;width:100%;border-radius:6px;background:rgba(255,255,255,.03);overflow:hidden;contain:layout}
+.board{position:relative;width:100%;border-radius:6px;background:rgba(255,255,255,.03);overflow:hidden;contain:layout;flex:1 1 auto;min-height:260px}
+/* a slide with a board: text at the top, the board takes all the remaining height */
+.step:has(> .board){justify-content:flex-start;padding-bottom:16px}
+.step > .board{width:auto;margin:0 calc(-1 * clamp(20px,3vw,44px));border-radius:0}
+/* room for the back arrow in the top-left corner */
+.step:not(.hero):not(.leg){padding-top:max(64px,clamp(28px,4vw,56px))}
+.step:has(> .over > .board){justify-content:stretch}
+.step > .over:has(> .board){flex:1 1 auto;display:flex;flex-direction:column}
+.over > .board{min-height:240px}
 .board .bi{all:unset;position:absolute;cursor:zoom-in;box-shadow:0 4px 18px rgba(0,0,0,.45);border-radius:3px;overflow:hidden;transform-origin:center}
 .board .bi img,.bed .bit img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .board .bi:focus-visible{outline:2px solid var(--wake)}

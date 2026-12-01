@@ -96,6 +96,7 @@ const canList = (col, c) => (col === "config" || col === "submissions") ? c.admi
 const validBoard = d => typeof d.h === "number" && d.h > 0 && d.h <= 8 && Array.isArray(d.items) && d.items.length <= 80 &&
   d.items.every(it => it && /^[a-f0-9]{32}$/.test(it.id) && fs.existsSync(path.join(BLOBS, it.id)) &&
     ["x", "y", "w", "ar"].every(k => typeof it[k] === "number" && isFinite(it[k])) && it.w > 0 && it.w <= 1.5 &&
+    (it.h == null || (typeof it.h === "number" && it.h > 0 && it.h <= 1.5)) &&
     (it.author == null || (typeof it.author === "string" && it.author.length <= 80)));
 // open mode (site/open {until}, set by admins): anyone may add and arrange photos on the slide boards
 const openNow = () => { const u = (DB["site/open"] || {}).until; return !!u && Date.parse(u) > Date.now(); };

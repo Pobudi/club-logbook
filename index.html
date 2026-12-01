@@ -14,7 +14,7 @@
    COLOUR and TYPE: chart buff land, pale sea with deep-water tint, navy wake, red port pins, dark photo column; Barlow Condensed + Barlow.
    LAYOUT: home lists voyages over a chart of all tracks; stories: photo column left, map right; admin panel in the same column. Below 860px map on top. */
 [hidden]{display:none!important}
-:root{color-scheme:dark;--bg:#0a141d;--panel:#0d1a25;--ink:#eef1ee;--mute:#93a4ad;--line:#22394a;--wake:#fff1cf;--pin:#ff4a3d;--sea:#0f2636;--land:#2a2b24;--coast:#6c8790;--pw:min(42vw,560px)}
+:root{color-scheme:dark;--bg:#0a141d;--panel:#0d1a25;--ink:#eef1ee;--mute:#93a4ad;--line:#22394a;--wake:#fff1cf;--pin:#ff4a3d;--sea:#0f2636;--land:#2a2b24;--coast:#6c8790;--pw:var(--pwx,min(42vw,560px))}
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
@@ -303,11 +303,30 @@ body.bed-open{overflow:hidden}
 @keyframes flash{0%,30%{box-shadow:inset 0 0 0 3px var(--pin)}100%{box-shadow:inset 0 0 0 3px transparent}}
 @media (prefers-reduced-motion:reduce){.step.flash{animation:none;box-shadow:inset 0 0 0 3px var(--pin)}}
 @media (max-width:600px){.nlist li{grid-template-columns:minmax(0,1fr) auto}.nthumbs{display:none}}
+.maptip{position:fixed;z-index:20;pointer-events:none;background:#0d1a25;color:#fff;font:600 14px Barlow,sans-serif;padding:6px 10px;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.4);max-width:280px}
+.zoomhint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;pointer-events:none;background:rgba(13,26,37,.88);color:#fff;font:600 16px Barlow,sans-serif;padding:12px 18px;border-radius:8px}
+#split{position:fixed;top:0;bottom:0;left:calc(var(--pw) - 4px);width:9px;z-index:8;cursor:col-resize;touch-action:none}
+#split::after{content:"";position:absolute;top:0;bottom:0;left:4px;width:1px;background:transparent;transition:background .15s}
+#split:hover::after,#split.drag::after,#split:focus-visible::after{background:var(--pin);width:3px;left:3px}
+body.resizing{cursor:col-resize;user-select:none}body.resizing #map{pointer-events:none}
+.backbtn{position:fixed;z-index:7;top:12px;left:12px;width:40px;height:40px;border-radius:8px;border:1px solid var(--line);background:rgba(13,26,37,.92);color:#fff;display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.backbtn:hover{border-color:var(--pin)}.backbtn:focus-visible{outline:2px solid var(--pin);outline-offset:2px}
+#homebtn{display:none!important}
+body.clean #split,body.clean .backbtn{opacity:0;pointer-events:none;transition:opacity .4s}body.clean.peek .backbtn{opacity:1;pointer-events:auto}
+@media(max-width:860px){#split{display:none}.backbtn{top:10px;left:10px}}
+#bed-mv{font:600 14px Barlow,sans-serif;min-height:40px;padding:0 10px;border-radius:6px;border:1px solid var(--line);background:#0a141d;color:var(--ink);max-width:260px}
+.bed-tray:empty{display:none}
+.bed-tray{width:min(100%,1100px);margin:0 auto 12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
+.bed-tray span{width:100%}
+.bed-tray button{all:unset;cursor:pointer;width:64px;height:64px;border-radius:5px;overflow:hidden;border:2px solid var(--line)}
+.bed-tray button:hover,.bed-tray button:focus-visible{border-color:var(--pin)}.bed-tray img{width:100%;height:100%;object-fit:cover;display:block}
 </style>
 </head>
 <body>
 <div id="map" role="img" aria-label="Mapa tras wypraw"></div>
 <main class="steps" id="steps"></main>
+<div id="split" role="separator" aria-orientation="vertical" aria-label="Szerokość panelu — przeciągnij; dwuklik przywraca domyślną" tabindex="0"></div>
+<button type="button" id="backbtn" class="backbtn" aria-label="Wróć" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <button type="button" id="menubtn" class="menubtn" aria-label="Menu" aria-expanded="false" aria-controls="drawer"><span></span><span></span><span></span></button>
 <div id="drawer" class="drawer" hidden><nav class="dr-in" aria-label="Menu"><b class="dr-t">AKŻ AGH</b>
 <button type="button" id="m-home">Wszystkie edycje</button>

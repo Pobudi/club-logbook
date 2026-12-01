@@ -185,6 +185,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   style.layers.push(
     {id: "grat", type: "line", source: "grat", paint: {"line-color": P.grat, "line-opacity": 0.14, "line-width": 0.6}},
     {id: "others", type: "line", source: "others", layout: {"line-cap": "round", "line-join": "round"}, paint: {"line-color": ["get", "c"], "line-opacity": ["case", ["==", ["get", "h"], 1], 0.95, 0.55], "line-width": ["case", ["==", ["get", "h"], 1], 4, 2]}},
+    {id: "others-hit", type: "line", source: "others", layout: {"line-cap": "round", "line-join": "round"}, paint: {"line-color": "#000", "line-opacity": 0, "line-width": 14}},
     {id: "fleet", type: "line", source: "fleet", layout: {"line-cap": "round", "line-join": "round"}, paint: {"line-color": ["get", "c"], "line-width": 2.4, "line-opacity": 0.85}},
     {id: "plan", type: "line", source: "plan", paint: {"line-color": P.plan, "line-opacity": 0.45, "line-width": 1.4, "line-dasharray": [2, 3]}},
     {id: "glow", type: "line", source: "wake", layout: {"line-cap": "round", "line-join": "round"}, paint: {"line-width": 8, "line-blur": 4, "line-gradient": ["step", ["line-progress"], NONE, 0.5, NONE]}},
@@ -193,8 +194,22 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   const EUROPE = [[-12, 35], [36, 72]];
   const map = new maplibregl.Map({container: "map", style, bounds: EUROPE, minZoom: 0, maxZoom: 13, attributionControl: {compact: true}, dragRotate: false, pitchWithRotate: false, scrollZoom: false});
   map.addControl(new maplibregl.NavigationControl({showCompass: false}), "top-right");
+  window.akzMap = map;   // for debugging and tests
   map.on("error", e => { if (e && e.error && !/abort/i.test(String(e.error.message))) showErr("mapa: " + e.error.message); });
   const mapEl = $("#map");
+  // Ctrl (⌘ on a Mac) + scroll zooms the map around the cursor; plain scroll keeps moving through the slides.
+  // A trackpad pinch arrives as a wheel event with ctrlKey, so pinching works too.
+  const zoomHint = document.createElement("div"); zoomHint.className = "zoomhint"; zoomHint.hidden = true;
+  zoomHint.textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? "Przytrzymaj ⌘ i przewiń, aby przybliżyć mapę" : "Przytrzymaj Ctrl i przewiń, aby przybliżyć mapę";
+  $("#map").appendChild(zoomHint);
+  let hintT = null;
+  $("#map").addEventListener("wheel", e => {
+    if (!(e.ctrlKey || e.metaKey)) { zoomHint.hidden = false; clearTimeout(hintT); hintT = setTimeout(() => { zoomHint.hidden = true; }, 1400); return; }
+    e.preventDefault(); zoomHint.hidden = true;
+    const r = map.getCanvas().getBoundingClientRect(), at = map.unproject([e.clientX - r.left, e.clientY - r.top]);
+    const dz = -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode === 2 ? 1 : 0.004);
+    map.stop(); map.easeTo({zoom: Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + dz)), around: at, duration: 0});
+  }, {passive: false});
   const farChk = () => mapEl.classList.toggle("far", map.getZoom() < 5); map.on("zoom", farChk); map.on("moveend", farChk); farChk();
   [["Morze Północne",3.2,55.6],["Kanał La Manche",-0.6,50.35],["Skagerrak",9.2,57.85],["Kattegat",11.4,56.75],["Morze Bałtyckie",16.6,55.6],["Zatoka Niemiecka",7.0,54.4],["Morze Norweskie",4.5,66.5],["Morze Barentsa",28,73.5],["Morze Grenlandzkie",3,77.5],["Vestfjorden",13.6,67.75],["Cieśnina Hinlopen",18.6,79.25],["Isfjorden",14.6,78.32]].forEach(([n, x, y]) => {
     const el = document.createElement("div"); el.className = "seaname"; el.textContent = n; new maplibregl.Marker({element: el}).setLngLat([x, y]).addTo(map); });
@@ -240,8 +255,20 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     for (let i = 1; i < S.all.length; i++) { if (S.breaks.includes(i)) { if (run.length > 1) out.push(run); run = [S.all[i]]; } else run.push(S.all[i]); }
     if (run.length > 1) out.push(run); return out; };
   const othersData = (Vs, hi = null) => ({type: "FeatureCollection", features: Vs.flatMap(V => { const i = VOY.indexOf(V);
-    return parts(flatten([V])).map(c => ({type: "Feature", properties: {c: P.v[(i < 0 ? 0 : i) % P.v.length], h: (Array.isArray(hi) ? hi.includes(V) : V === hi) ? 1 : 0}, geometry: {type: "LineString", coordinates: c}})); })});
+    return parts(flatten([V])).map(c => ({type: "Feature", properties: {c: P.v[(i < 0 ? 0 : i) % P.v.length], h: (Array.isArray(hi) ? hi.includes(V) : V === hi) ? 1 : 0, id: V.id, n: vt(V)}, geometry: {type: "LineString", coordinates: c}})); })});
+  let othersList = [], othersHi = null;
+  const setOthers = (Vs, hi = null) => { othersList = Vs; othersHi = hi; map.getSource("others").setData(othersData(Vs, hi)); };
   const colorOf = V => P.v[Math.max(0, VOY.indexOf(V)) % P.v.length];
+  // hovering a track names its voyage, clicking opens it (not during a presentation)
+  const tip = document.createElement("div"); tip.className = "maptip"; tip.hidden = true; document.body.appendChild(tip);
+  let tipId = null;
+  map.on("mousemove", "others-hit", e => { if (mode === "present" || !e.features.length) return;
+    const f = e.features[0].properties; map.getCanvas().style.cursor = "pointer";
+    tip.textContent = f.n; tip.hidden = false; tip.style.left = e.originalEvent.clientX + 14 + "px"; tip.style.top = e.originalEvent.clientY + 14 + "px";
+    if (tipId !== f.id) { tipId = f.id; const V = VOY.find(v => v.id === f.id); if (V) map.getSource("others").setData(othersData(othersList, V)); } });
+  map.on("mouseleave", "others-hit", () => { map.getCanvas().style.cursor = ""; tip.hidden = true;
+    if (tipId) { tipId = null; map.getSource("others").setData(othersData(othersList, othersHi)); } });
+  map.on("click", "others-hit", e => { if (mode === "present" || !e.features.length) return; tip.hidden = true; tipId = null; location.hash = e.features[0].properties.id; });
   const bounds = cs => cs.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(cs[0], cs[0]));
 
   let S = null, curP = 0, anim = 0, lastDur = 0;
@@ -292,7 +319,11 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   const openNow = () => !!OPEN_UNTIL && Date.parse(OPEN_UNTIL) > Date.now();
   const canArrange = () => editOn() || (SELF && openNow());
   const boardId = (V, key) => V.id + "__" + key.replace(/:/g, "-");
-  const boardOf = (V, key) => CANVAS[boardId(V, key)];
+  const BOARD_H = 0.75;   // every board is 4:3 and fills the panel width
+  const fitItem = it => { it.w = Math.max(0.06, Math.min(it.w, 1, BOARD_H / it.ar)); it.x = Math.max(0, Math.min(1 - it.w, it.x)); it.y = Math.max(0, Math.min(BOARD_H - it.w * it.ar, it.y)); return it; };
+  const normBoard = b => { if (!b) return null; const f = b.h > BOARD_H ? BOARD_H / b.h : 1;
+    return {h: BOARD_H, items: (b.items || []).map(it => fitItem({...it, x: it.x * f, y: it.y * f, w: it.w * f}))}; };
+  const boardOf = (V, key) => normBoard(CANVAS[boardId(V, key)]);
   const itemCss = (it, h) => `left:${it.x * 100}%;top:${it.y / h * 100}%;width:${it.w * 100}%;height:${it.w * it.ar / h * 100}%;z-index:${(it.z || 0) + 10}${it.rot ? `;transform:rotate(${it.rot}deg)` : ""}`;
   const boardHtml = (V, key) => { const b = boardOf(V, key); if (!b || !b.items || !b.items.length) return "";
     return `<div class="board" style="aspect-ratio:1/${b.h}">${[...b.items].sort((a, c) => (a.z || 0) - (c.z || 0)).map(it =>
@@ -447,11 +478,11 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
         <span class="in"><span class="kick">${g.Vs.length} ${plural(g.Vs.length, "edycja", "edycje", "edycji")} · ${[...new Set(g.Vs.map(yearOf).filter(Boolean))].join(", ")}</span><b>${esc(g.name)}</b>${gFull(g) ? `<span class="full">${esc(gFull(g))}</span>` : ""}
         <span class="sline">${fmt(totals(g.Vs).nm)} Mm · ${nRejs(totals(g.Vs).legs)}</span></span></button>`
         : `<div class="stile empty"><span class="in"><b>${esc(g.name)}</b>${gFull(g) ? `<span class="full">${esc(gFull(g))}</span>` : ""}<span class="sline">brak wypraw w archiwum</span></span></div>`).join("")}</div></section>`;
-    map.getSource("others").setData(othersData(VOY)); setPorts(portsOf(VOY), anchorsOf(VOY), false);
+    setOthers(VOY); setPorts(portsOf(VOY), anchorsOf(VOY), false);
     map.fitBounds(EUROPE, {padding: 10, duration: 0});
     stepsEl.querySelectorAll(".stile[data-s]").forEach(b => { const g = groups.find(x => x.key === b.dataset.s);
       b.addEventListener("click", () => { location.hash = "edycja-" + g.key; });
-      b.addEventListener("mouseenter", () => map.getSource("others").setData(othersData(VOY, g.Vs))); b.addEventListener("mouseleave", () => map.getSource("others").setData(othersData(VOY))); });
+      b.addEventListener("mouseenter", () => setOthers(VOY, g.Vs)); b.addEventListener("mouseleave", () => setOthers(VOY)); });
     scrollTo(0, 0);
   };
   const showSeries = g => {
@@ -462,11 +493,11 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
       ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-te="${g.key}">Edytuj opis edycji</button></div>` : ""}
       ${stats(fmt(t.nm), fmt(t.h), `<div>${t.legs}<small>${plural(t.legs, "rejs", "rejsy", "rejsów")}</small></div><div>${t.boats}<small>${plural(t.boats, "jacht", "jachty", "jachtów")}</small></div>`)}
       <div class="cards">${g.Vs.map(card).join("")}</div></section>`;
-    map.getSource("others").setData(othersData(g.Vs)); setPorts(portsOf(g.Vs), anchorsOf(g.Vs), false);
+    setOthers(g.Vs); setPorts(portsOf(g.Vs), anchorsOf(g.Vs), false);
     const pts = g.Vs.flatMap(v => v.legs.flatMap(legPts)); if (pts.length) map.fitBounds(bounds(pts), {padding: innerWidth > 860 ? 60 : 24, maxZoom: 8, duration: reduce ? 0 : 900});
     stepsEl.querySelectorAll(".vcard").forEach(c => { const V = g.Vs[+c.dataset.i];
       c.querySelector(".vopen").addEventListener("click", () => { location.hash = V.id; });
-      c.addEventListener("mouseenter", () => map.getSource("others").setData(othersData(g.Vs, V))); c.addEventListener("mouseleave", () => map.getSource("others").setData(othersData(g.Vs))); });
+      c.addEventListener("mouseenter", () => setOthers(g.Vs, V)); c.addEventListener("mouseleave", () => setOthers(g.Vs)); });
     scrollTo(0, 0);
   };
   const showStory = (Vs, present) => {
@@ -478,7 +509,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     stepsEl.innerHTML = steps.map(s => s.html).join(""); secs = [...stepsEl.querySelectorAll(".step")]; secs.forEach((el, i) => { if (steps[i].key) el.dataset.key = steps[i].key; });
     map.getSource("wake").setData(S.all.length > 1 ? {type: "Feature", geometry: {type: "LineString", coordinates: S.all}} : empty);
     map.getSource("plan").setData({type: "FeatureCollection", features: parts(S).map(c => ({type: "Feature", geometry: {type: "LineString", coordinates: c}}))});
-    map.getSource("others").setData(present ? empty : othersData(VOY.filter(v => !Vs.includes(v))));
+    othersList = []; othersHi = null; map.getSource("others").setData(empty);   // inside a voyage only its own track is drawn
     setPorts(portsOf(Vs), anchorsOf(Vs)); if (S.all.length > 1) { boat.addTo(map); paint(0); } scrollTo(0, 0);
     if (pendingSlide) { const key = pendingSlide; pendingSlide = null; requestAnimationFrame(() => { const i = secs.findIndex(x => x.dataset.key === key);
       if (i >= 0) { go(i); secs[i].scrollIntoView({block: "start"}); secs[i].classList.add("flash"); setTimeout(() => secs[i] && secs[i].classList.remove("flash"), 2600); } }); }
@@ -486,6 +517,29 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     secs.forEach(s => io.observe(s)); go(0);
   };
   homebtn.addEventListener("click", () => { location.hash = homebtn.dataset.to || ""; });
+  // the visible back button: an arrow in the top-left corner that mirrors the (hidden) text button
+  try { localStorage.removeItem("akz-author"); } catch (e) {}
+  const backbtn = $("#backbtn");
+  const syncBack = () => { backbtn.hidden = homebtn.hidden; const t = homebtn.textContent.replace(/^←\s*/, "");
+    backbtn.setAttribute("aria-label", t ? "Wróć: " + t : "Wróć"); backbtn.title = t || "Wróć"; };
+  new MutationObserver(syncBack).observe(homebtn, {attributes: true, childList: true, characterData: true, subtree: true}); syncBack();
+  backbtn.addEventListener("click", () => homebtn.click());
+  // resizable side panel (like an editor's file explorer); the width is remembered and used in presentations too
+  const split = $("#split"), root = document.documentElement;
+  const clampW = w => Math.max(300, Math.min(innerWidth - 320, w));
+  const setPW = (w, store) => { if (w == null) root.style.removeProperty("--pwx"); else root.style.setProperty("--pwx", clampW(w) + "px");
+    if (store) try { w == null ? localStorage.removeItem("akz-pw") : localStorage.setItem("akz-pw", String(clampW(w))); } catch (e) {}
+    requestAnimationFrame(() => map.resize()); };
+  try { const w = +localStorage.getItem("akz-pw"); if (w) setPW(w); } catch (e) {}
+  let sd = false;
+  split.addEventListener("pointerdown", e => { e.preventDefault(); sd = true; split.setPointerCapture(e.pointerId); split.classList.add("drag"); document.body.classList.add("resizing"); });
+  split.addEventListener("pointermove", e => { if (sd) setPW(e.clientX); });
+  const sEnd = e => { if (!sd) return; sd = false; split.classList.remove("drag"); document.body.classList.remove("resizing"); setPW(e.clientX, true); };
+  split.addEventListener("pointerup", sEnd); split.addEventListener("pointercancel", sEnd);
+  split.addEventListener("dblclick", () => setPW(null, true));
+  split.addEventListener("keydown", e => { if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault();
+    setPW($("#steps").getBoundingClientRect().width + (e.key === "ArrowRight" ? 40 : -40), true); });
+  addEventListener("resize", () => { try { const w = +localStorage.getItem("akz-pw"); if (w) setPW(w); } catch (e) {} });
 
   // ---- side menu (☰): presentation and admin live here ----
   const drawer = $("#drawer"), menubtn = $("#menubtn"), menuAdmin = $("#m-admin");
@@ -657,7 +711,7 @@ KYVELI	49	209,4	7"></textarea>
       $("#mv-copy").addEventListener("click", async () => { const st = $("#mv-s");
         try { await navigator.clipboard.writeText(payload); st.textContent = "Skopiowano. Teraz wklej to na własnym serwerze: menu → Panel administratora → Kopia zapasowa."; }
         catch (e) { st.textContent = "Przeglądarka nie pozwoliła skopiować — spróbuj ponownie."; } }); }
-    map.getSource("others").setData(othersData(VOY)); setPorts([], []);
+    setOthers(VOY); setPorts([], []);
     $("#af").addEventListener("submit", e => { e.preventDefault(); preview(); });
     renderList(); renderQueue(); renderAccounts(); renderNews(); scrollTo(0, 0);
   };
@@ -871,7 +925,7 @@ KYVELI	49	209,4	7"></textarea>
         openPane = same ? null : {id: V.id, k: kind}; if (!same) editPane(V, pane); };
       it.querySelector("[data-act=edit]").addEventListener("click", () => open("e"));
       if (openPane && openPane.id === V.id) { pane.hidden = false; pane.dataset.k = openPane.k; editPane(V, pane); }
-      it.addEventListener("mouseenter", () => { if (!V.hidden) map.getSource("others").setData(othersData(VOY, VOY.find(x => x.id === V.id))); });
+      it.addEventListener("mouseenter", () => { if (!V.hidden) setOthers(VOY, VOY.find(x => x.id === V.id)); });
     });
   };
   // destructive actions: in a closed red section, confirmed twice (button, then typing the voyage name)
@@ -989,7 +1043,8 @@ KYVELI	49	209,4	7"></textarea>
 
   // ---- photo submissions (anyone with Contributor access) ----
   const urlOf = id => "/_blob/" + id;
-  const usedPhotos = V => new Set(Object.values(V.slides || {}).flatMap(s => s.photos || []));
+  const usedPhotos = V => new Set([...Object.values(V.slides || {}).flatMap(s => s.photos || []),
+    ...Object.entries(CANVAS).filter(([k]) => k.startsWith(V.id + "__")).flatMap(([, b]) => (b.items || []).map(it => it.id))]);
   const pendingFor = (V, key) => { const used = usedPhotos(V); return SUBS.filter(s => s.v === V.id && (!key || s.key === key) && !REJECTED.includes(s.id) && !used.has(s.id)); };
   const shrink = async file => {
     let bmp; try { bmp = await createImageBitmap(file); } catch (e) { return file; } const s = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
@@ -1010,9 +1065,8 @@ KYVELI	49	209,4	7"></textarea>
       : SELF ? `<p>Nie udało się połączyć z serwerem — spróbuj za chwilę.</p><div class="row"><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>`
       : `<p>Aby dodawać zdjęcia, zaloguj się do Claude i poproś właściciela strony o dostęp „Współtwórca” (Contributor) lub wyższy.</p><div class="row"><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>`}`);
     if (!can) return;
-    try { $("#uf-a").value = localStorage.getItem("akz-author") || ""; } catch (e) {}
     $("#uf").addEventListener("submit", async e => { e.preventDefault();
-      const author = $("#uf-a").value.trim(); try { localStorage.setItem("akz-author", author); } catch (e2) {}
+      const author = $("#uf-a").value.trim();
       const files = [...$("#uf-f").files], st = $("#uf-s"); if (!files.length) { st.textContent = "Wybierz co najmniej jedno zdjęcie."; return; }
       const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#uf-bar").hidden = false;
       const items = [];
@@ -1180,7 +1234,7 @@ KYVELI	49	209,4	7"></textarea>
   const openBoard = (V, key) => {
     if (boardEditing || !db) return;
     const id = boardId(V, key), cur = boardOf(V, key);
-    const B = {h: cur ? cur.h : 0.75, items: cur ? JSON.parse(JSON.stringify(cur.items || [])) : []};
+    const B = cur ? JSON.parse(JSON.stringify(cur)) : {h: BOARD_H, items: []};
     boardEditing = id;
     const el = document.createElement("div"); el.className = "bed"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Układanie zdjęć");
     el.innerHTML = `<div class="bed-bar">
@@ -1189,21 +1243,22 @@ KYVELI	49	209,4	7"></textarea>
         <input id="bed-a" placeholder="Autor zdjęć (opcjonalnie)" maxlength="80" aria-label="Autor dodawanych zdjęć">
         <span class="bed-sel" hidden><button type="button" data-a="front">Na wierzch</button><button type="button" data-a="back">Na spód</button>
           <button type="button" data-a="l" aria-label="Obróć w lewo">↺</button><button type="button" data-a="r" aria-label="Obróć w prawo">↻</button>
-          <button type="button" data-a="del" class="del">Usuń</button></span>
+          <button type="button" data-a="del" class="del">Usuń</button>
+          ${editOn() ? `<select id="bed-mv" aria-label="Przenieś zaznaczone zdjęcie na inny slajd"><option value="">Przenieś na slajd…</option>
+            ${slideKeys(V).filter(k => k !== key).map(k => `<option value="${esc(k)}">${esc(keyLabel(V, k))}</option>`).join("")}</select>` : ""}</span>
         <span id="bed-s" class="hint2" role="status"></span>
         <button type="button" class="btn sm" id="bed-x">Gotowe</button></div>
-      <div class="bed-scroll"><div class="bed-board" id="bed-b"></div>
-        <div class="bed-grow" role="slider" tabindex="0" aria-label="Wysokość tablicy">⇕ przeciągnij, aby wydłużyć lub skrócić tablicę</div>
+      <div class="bed-scroll">${editOn() ? `<div class="bed-tray" id="bed-tray"></div>` : ""}<div class="bed-board" id="bed-b"></div>
         <p class="bed-help">Przeciągnij zdjęcie, aby je przesunąć; uchwyt w prawym dolnym rogu zmienia rozmiar. Strzałki przesuwają, Delete usuwa.
         ${editOn() ? "Zmiany zapisują się same." : "Zmiany zapisują się same i od razu widzą je wszyscy."}</p></div>`;
     document.body.appendChild(el); document.body.classList.add("bed-open");
     const board = el.querySelector("#bed-b"), st = el.querySelector("#bed-s"), selBar = el.querySelector(".bed-sel");
-    try { el.querySelector("#bed-a").value = localStorage.getItem("akz-author") || ""; } catch (e) {}
     let sel = null, drag = null, saveT = null, saving = Promise.resolve();
     const W = () => board.clientWidth;
-    const minH = () => Math.max(0.3, ...B.items.map(it => it.y + it.w * it.ar));
     const draw = () => {
-      board.style.height = W() * B.h + "px";
+      const sc = el.querySelector(".bed-scroll"), tr = el.querySelector("#bed-tray"), trH = tr && tr.innerHTML ? tr.offsetHeight + 12 : 0;
+      const avail = Math.min(sc.clientWidth - 32, (sc.clientHeight - 70 - trH) / BOARD_H);
+      board.style.width = Math.max(280, avail) + "px"; board.style.height = Math.max(280, avail) * BOARD_H + "px";
       board.innerHTML = B.items.length ? [...B.items].sort((a, c) => (a.z || 0) - (c.z || 0)).map(it =>
         `<div class="bit${it.id === sel ? " sel" : ""}" data-id="${esc(it.id)}" style="${itemCss(it, B.h)}" tabindex="0" aria-label="Zdjęcie${it.author ? ", autor " + esc(it.author) : ""}">
           <img src="/_blob/${esc(it.id)}" alt="" draggable="false">${it.author ? `<span class="bcr">fot. ${esc(it.author)}</span>` : ""}<span class="rz" aria-hidden="true"></span></div>`).join("")
@@ -1212,7 +1267,7 @@ KYVELI	49	209,4	7"></textarea>
     };
     // changes are written 0.7 s after the last edit; closing writes a pending change immediately
     const flush = () => { clearTimeout(saveT); saveT = null; saving = saving.then(async () => {
-        try { await db.doc("canvas/" + id).set({h: Math.round(B.h * 1000) / 1000, items: B.items.map(it => ({...it, x: +it.x.toFixed(4), y: +it.y.toFixed(4), w: +it.w.toFixed(4)})), updated: new Date().toISOString(), by: uid || null});
+        try { await db.doc("canvas/" + id).set({h: BOARD_H, items: B.items.map(it => ({...it, x: +it.x.toFixed(4), y: +it.y.toFixed(4), w: +it.w.toFixed(4)})), updated: new Date().toISOString(), by: uid || null});
           CANVAS[id] = {h: B.h, items: JSON.parse(JSON.stringify(B.items))}; st.textContent = "Zapisano"; }
         catch (e) { st.textContent = e.status === 403 ? "Tryb otwarty się skończył — zmiany nie zostały zapisane." : e.status === 507 ? "Na serwerze skończyło się miejsce — nie zapisano." : "Nie udało się zapisać — spróbuj jeszcze raz."; }
       }); return saving; };
@@ -1226,19 +1281,12 @@ KYVELI	49	209,4	7"></textarea>
       drag = {n, it, mode: e.target.classList.contains("rz") ? "size" : "move", x: e.clientX, y: e.clientY, o: {...it}};
     });
     board.addEventListener("pointermove", e => { if (!drag) return; const {n, it, o} = drag, dx = (e.clientX - drag.x) / W(), dy = (e.clientY - drag.y) / W();
-      if (drag.mode === "move") { it.x = Math.min(1 - it.w * 0.25, Math.max(-it.w * 0.75, o.x + dx)); it.y = Math.max(0, o.y + dy); }
-      else it.w = Math.min(1.2, Math.max(0.06, o.w + dx));
-      if (it.y + it.w * it.ar > B.h) { B.h = it.y + it.w * it.ar + 0.02; board.style.height = W() * B.h + "px"; board.querySelectorAll(".bit").forEach(m => { m.style.cssText = itemCss(item(m.dataset.id), B.h); }); }
-      else n.style.cssText = itemCss(it, B.h); });
+      if (drag.mode === "move") { it.x = o.x + dx; it.y = o.y + dy; }
+      else it.w = Math.min(1 - it.x, (BOARD_H - it.y) / it.ar, Math.max(0.06, o.w + dx));
+      fitItem(it);
+      n.style.cssText = itemCss(it, B.h); });
     const end = () => { if (drag) { drag = null; save(); } };
     board.addEventListener("pointerup", end); board.addEventListener("pointercancel", end);
-    // stretch the board
-    const grow = el.querySelector(".bed-grow"); let gd = null;
-    grow.addEventListener("pointerdown", e => { e.preventDefault(); grow.setPointerCapture(e.pointerId); gd = {y: e.clientY, h: B.h}; });
-    grow.addEventListener("pointermove", e => { if (!gd) return; B.h = Math.min(6, Math.max(minH(), gd.h + (e.clientY - gd.y) / W())); board.style.height = W() * B.h + "px";
-      board.querySelectorAll(".bit").forEach(m => { m.style.cssText = itemCss(item(m.dataset.id), B.h); }); });
-    grow.addEventListener("pointerup", () => { if (gd) { gd = null; save(); } });
-    grow.addEventListener("keydown", e => { if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; e.preventDefault(); B.h = Math.min(6, Math.max(minH(), B.h + (e.key === "ArrowDown" ? 0.1 : -0.1))); draw(); save(); });
     // selected photo: order, rotation, removal
     selBar.addEventListener("click", e => { const a = e.target.dataset.a, it = item(sel); if (!a || !it) return;
       const zs = B.items.map(x => x.z || 0);
@@ -1249,23 +1297,21 @@ KYVELI	49	209,4	7"></textarea>
     const keys = e => { if (e.key === "Escape") { close(); return; }
       const it = item(sel); if (!it || e.target.tagName === "INPUT") return;
       const d = e.shiftKey ? 0.05 : 0.01, mv = {ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d]}[e.key];
-      if (mv) { e.preventDefault(); it.x = Math.min(1 - it.w * 0.25, Math.max(-it.w * 0.75, it.x + mv[0])); it.y = Math.max(0, it.y + mv[1]); B.h = Math.max(B.h, it.y + it.w * it.ar); draw(); save(); }
+      if (mv) { e.preventDefault(); it.x += mv[0]; it.y += mv[1]; fitItem(it); draw(); save(); }
       if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); B.items = B.items.filter(x => x !== it); sel = null; draw(); save(); } };
     document.addEventListener("keydown", keys);
     // add photos: they land in a cascade where the board is currently scrolled to
     el.querySelector("#bed-f").addEventListener("change", async e => {
       const files = [...e.target.files], author = el.querySelector("#bed-a").value.trim(); e.target.value = "";
-      try { localStorage.setItem("akz-author", author); } catch (x) {}
-      const top = Math.max(0, (el.querySelector(".bed-scroll").scrollTop - board.offsetTop) / W());
       let k = 0;
       for (const f of files) {
         st.textContent = `Wysyłam ${k + 1} z ${files.length}…`;
         try {
           const blob = await shrink(f); const bmp = await createImageBitmap(blob).catch(() => null);
           const ar = bmp ? bmp.height / bmp.width : 0.75; const r = await assets.upload(blob);
-          const w = ar > 1.2 ? 0.28 : 0.4, it = {id: r.id, t: new Date().toISOString(), x: Math.min(1 - w, 0.04 + (k % 5) * 0.06), y: top + 0.04 + (k % 5) * 0.05, w, ar: +ar.toFixed(4),
+          const w = Math.min(0.4, BOARD_H * 0.7 / ar), it = {id: r.id, t: new Date().toISOString(), x: 0.04 + (k % 6) * 0.08, y: 0.04 + (k % 6) * 0.06, w, ar: +ar.toFixed(4),
             z: Math.max(0, ...B.items.map(x => x.z || 0)) + 1, author: author || undefined, by: uid || undefined};
-          B.items.push(it); B.h = Math.max(B.h, it.y + w * ar + 0.03); sel = it.id; k++; draw();
+          B.items.push(fitItem(it)); sel = it.id; k++; draw();
         } catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane." : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + f.name : "Nie udało się wysłać: " + f.name; }
       }
       if (k) save();
@@ -1275,6 +1321,29 @@ KYVELI	49	209,4	7"></textarea>
       document.removeEventListener("keydown", keys); removeEventListener("resize", draw);
       await (saveT ? flush() : saving); el.remove(); document.body.classList.remove("bed-open"); boardEditing = null; rerender(true); };
     el.querySelector("#bed-x").addEventListener("click", close);
+    const topZ = items => Math.max(0, ...items.map(x => x.z || 0)) + 1;
+    // admin: move the selected photo to another slide's board (added there first, then removed here: never lost)
+    const mv = el.querySelector("#bed-mv");
+    if (mv) mv.addEventListener("change", async () => { const key2 = mv.value, it = item(sel); mv.value = ""; if (!key2 || !it) return;
+      const tid = boardId(V, key2), T = normBoard(CANVAS[tid]) || {h: BOARD_H, items: []}, n = T.items.length;
+      const moved = fitItem({...it, x: 0.04 + (n % 6) * 0.08, y: 0.04 + (n % 6) * 0.06, z: topZ(T.items), rot: it.rot || 0});
+      st.textContent = "Przenoszę…";
+      try { await db.doc("canvas/" + tid).set({h: BOARD_H, items: [...T.items, moved], updated: new Date().toISOString(), by: uid || null});
+        CANVAS[tid] = {h: BOARD_H, items: [...T.items, moved]};
+        B.items = B.items.filter(x => x !== it); sel = null; draw(); await flush(); drawTray();
+        st.textContent = "Przeniesiono na: " + keyLabel(V, key2); }
+      catch (e) { st.textContent = "Nie udało się przenieść — zdjęcie zostaje tutaj."; } });
+    // admin: photos of this voyage still waiting in the review queue, one click puts them on this board
+    const tray = el.querySelector("#bed-tray");
+    const drawTray = () => { if (!tray) return; const onBoard = new Set(B.items.map(x => x.id)), q = pendingFor(V).filter(x => !onBoard.has(x.id));
+      tray.innerHTML = q.length ? `<span>Czekają na wybór (${q.length}) — kliknij, aby dodać na tę tablicę:</span>${q.map(x =>
+        `<button type="button" data-q="${esc(x.id)}" title="${esc([keyLabel(V, x.key), x.author && "fot. " + x.author].filter(Boolean).join(" · "))}"><img src="/_blob/${esc(x.id)}" alt="Zdjęcie z kolejki${x.author ? ", autor " + esc(x.author) : ""}"></button>`).join("")}` : ""; };
+    if (tray) tray.addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (!b) return; const q = SUBS.find(x => x.id === b.dataset.q); if (!q) return;
+      const img = new Image(); img.onload = () => { const ar = img.naturalHeight / img.naturalWidth || 0.75, n = B.items.length;
+        B.items.push(fitItem({id: q.id, t: new Date().toISOString(), x: 0.04 + (n % 6) * 0.08, y: 0.04 + (n % 6) * 0.06, w: Math.min(0.4, BOARD_H * 0.7 / ar), ar: +ar.toFixed(4),
+          z: topZ(B.items), author: q.author || undefined, by: uid || undefined}));
+        sel = q.id; draw(); drawTray(); save(); }; img.src = "/_blob/" + q.id; });
+    drawTray(); draw();
     addEventListener("resize", draw); draw();
   };
 
@@ -1385,6 +1454,7 @@ KYVELI	49	209,4	7"></textarea>
   let pendingSlide = null;
   const showSlide = (vid, key) => { pendingSlide = key; if (location.hash === "#" + vid) routeTo(); else location.hash = vid; };
   const seenAt = () => { try { return localStorage.getItem("akz-seen") || ""; } catch (e) { return ""; } };
+  const slideKeys = V => ["hero", ...V.legs.flatMap((L, li) => ["leg:" + li, ...((L.routes && L.routes[0] && L.routes[0].hops) || []).map((h, hi) => `hop:${li}:${hi}`)]), "log"];
   const keyOfBoard = bid => { const i = bid.indexOf("__"); return [bid.slice(0, i), bid.slice(i + 2).replace(/-/g, ":")]; };
   const activity = () => {
     const ev = [], inQueue = new Set(SUBS.map(x => x.id));

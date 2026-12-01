@@ -112,6 +112,7 @@ addEventListener("unhandledrejection", e => showErr((e.reason && (e.reason.messa
 new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl) res([window.SEED, window.BASE]); else rej(new Error("nie wczytano danych mapy")); }).then(([SEED, land]) => {
   if (maplibregl.setWorkerUrl) maplibregl.setWorkerUrl("maplibre-gl-csp-worker.js");
   let DBV = [], META = {}, VOY = [];
+  let PORTFIX = {};   // corrected port positions (ports/<id>: {name, lon, lat}), applied to every voyage using that port
   let db = null, assets = null, isAdmin = false;
   // voyage -> legs -> {routes: [{stops, hops}], boats: [{name, crew, h, nm, route}]}; older saved voyages are converted
   const norm = v => {
@@ -132,6 +133,12 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     VOY.forEach(V => {
       V.legs.forEach(L => { if (!L.routes || !L.routes.length) L.routes = [{stops: [], hops: []}]; L.stops = L.routes[0].stops; L.nm = L.boats.reduce((a, b) => a + b.nm, 0); L.h = L.boats.reduce((a, b) => a + b.h, 0);
         L.crew = L.boats.reduce((a, b) => a + (b.crew || 0), 0); L.crewKnown = L.boats.every(b => b.crew != null); });
+      // moved ports: new position, and the tracks touching them end there
+      V.portsOrig = V.ports;
+      const moved = Object.keys(V.ports || {}).filter(n => PORTFIX[n]);
+      if (moved.length) { V.ports = {...V.ports}; moved.forEach(n => { V.ports[n] = [PORTFIX[n].lon, PORTFIX[n].lat]; });
+        V.legs.forEach(L => { L.routes = L.routes.map(R => ({...R, hops: (R.hops || []).map(h => { const a = PORTFIX[h.from], z = PORTFIX[h.to]; if (!a && !z) return h;
+          const c = coordsOf(h).map(q => q.slice()); if (!c.length) return h; if (a) c[0] = [a.lon, a.lat]; if (z) c[c.length - 1] = [z.lon, z.lat]; return {...h, coords: c, enc: undefined}; })})); L.stops = L.routes[0].stops; }); }
       V.totNm = V.legs.reduce((a, L) => a + L.nm, 0); V.totH = V.legs.reduce((a, L) => a + L.h, 0);
       V.crew = V.legs.reduce((a, L) => a + L.crew, 0); V.crewKnown = V.legs.every(L => L.crewKnown);
       const by = new Map();
@@ -354,7 +361,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     return imgTag(V, key, src, lazy ? 'loading="lazy" class="bg" ' : 'class="bg" ') + (by ? `<span class="credit">fot. ${esc(by)}</span>` : ""); };
   const tools = (V, key, upload = true) => mode === "present" ? "" : `<div class="stools">${upload && !editOn() && canArrange()
       ? `<button type="button" class="tbtn open" data-board="${esc(V.id)}|${key}">Dodaj i ułóż zdjęcia</button>`
-      : upload ? `<button type="button" class="tbtn" data-up="${esc(V.id)}|${key}">Dodaj zdjęcia</button>` : ""}${upload && editOn() ? `<button type="button" class="tbtn ed" data-board="${esc(V.id)}|${key}">Układaj zdjęcia</button>` : ""}${editOn() ? `<button type="button" class="tbtn ed" data-ed="${esc(V.id)}|${key}">Edytuj</button>${upload ? `<button type="button" class="tbtn ed" data-crop="${esc(V.id)}|${key}">Kadruj zdjęcia</button>` : ""}` : ""}</div>`;
+      : upload ? `<button type="button" class="tbtn" data-up="${esc(V.id)}|${key}">Dodaj zdjęcia</button>` : ""}${upload && editOn() ? `<button type="button" class="tbtn ed" data-board="${esc(V.id)}|${key}">Układaj zdjęcia</button>` : ""}${(key === "hero" || key.startsWith("leg:")) && canArrange() && Object.keys(V.ports || {}).length ? `<button type="button" class="tbtn${editOn() ? " ed" : " open"}" data-ports="${esc(V.id)}">Popraw porty</button>` : ""}${editOn() ? `<button type="button" class="tbtn ed" data-ed="${esc(V.id)}|${key}">Edytuj</button>${upload ? `<button type="button" class="tbtn ed" data-crop="${esc(V.id)}|${key}">Kadruj zdjęcia</button>` : ""}` : ""}</div>`;
 
   // ---- story ----
   let steps = [], secs = [], cur = -1, io = null, mode = "home";
@@ -486,7 +493,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
       ${stats(fmt(t.nm), fmt(t.h), `<div>${t.legs}<small>${plural(t.legs, "rejs", "rejsy", "rejsów")}</small></div><div>${t.boats}<small>${plural(t.boats, "jacht", "jachty", "jachtów")}</small></div>`)}
       ${db ? "" : `<p class="hint2" id="dbnote">${SELF ? "Wczytuję wyprawy z serwera…" : "Pokazano wyprawy zapisane na stronie. Zaloguj się do Claude, aby zobaczyć też te dodane przez administratorów."}</p>`}
       <div class="series">${groups.map(g => g.Vs.length ? `<button type="button" class="stile" data-s="${g.key}"><img src="${coverOf(g.Vs[0], VOY.indexOf(g.Vs[0]))}" alt="">
-        <span class="in"><span class="kick">${g.Vs.length} ${plural(g.Vs.length, "edycja", "edycje", "edycji")} · ${[...new Set(g.Vs.map(yearOf).filter(Boolean))].join(", ")}</span><b>${esc(g.name)}</b>${gFull(g) ? `<span class="full">${esc(gFull(g))}</span>` : ""}
+        <span class="in"><span class="kick">${g.Vs.length} ${plural(g.Vs.length, "edycja", "edycje", "edycji")}</span><b>${esc(g.name)}</b>${gFull(g) ? `<span class="full">${esc(gFull(g))}</span>` : ""}
         <span class="sline">${fmt(totals(g.Vs).nm)} Mm · ${nRejs(totals(g.Vs).legs)}</span></span></button>`
         : `<div class="stile empty"><span class="in"><b>${esc(g.name)}</b>${gFull(g) ? `<span class="full">${esc(gFull(g))}</span>` : ""}<span class="sline">brak wypraw w archiwum</span></span></div>`).join("")}</div></section>`;
     setOthers(VOY); setPorts(portsOf(VOY), anchorsOf(VOY), false);
@@ -1237,9 +1244,82 @@ KYVELI	49	209,4	7"></textarea>
     if (te) openTextEditor(te.dataset.te);
     const cr = e.target.closest("[data-crop]");
     if (cr) { const [vid, key] = cr.dataset.crop.split("|"); const V = VOY.find(v => v.id === vid); if (V) startCrop(V, key, cr.closest("section")); }
+    const po = e.target.closest("[data-ports]");
+    if (po) { const V = VOY.find(v => v.id === po.dataset.ports); if (V) openPorts(V.id); }
     const bo = e.target.closest("[data-board]");
     if (bo) { const [vid, key] = bo.dataset.board.split("|"); const V = VOY.find(v => v.id === vid); if (V) openBoard(V, key); }
   });
+
+  // ---- port editor: drag a port on the map, click "wskaż na mapie" then the map, or type coordinates ----
+  const portDoc = name => { let h = 5381; for (const ch of name) h = (h * 33 + ch.codePointAt(0)) >>> 0;
+    return (fold(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "port") + "-" + h.toString(36); };
+  let portEdit = null;
+  // redraw the current voyage's track and ports in place (no camera move); hops keep their length, so slide steps stay valid
+  const redraw = () => { if (!S || (mode !== "archive" && mode !== "present")) return;
+    const Vs = S.Vs.map(v => VOY.find(x => x.id === v.id)).filter(Boolean); if (Vs.length !== S.Vs.length) return;
+    S = flatten(Vs);
+    map.getSource("wake").setData(S.all.length > 1 ? {type: "Feature", geometry: {type: "LineString", coordinates: S.all}} : empty);
+    map.getSource("plan").setData({type: "FeatureCollection", features: parts(S).map(c => ({type: "Feature", geometry: {type: "LineString", coordinates: c}}))});
+    setPorts(portsOf(Vs), anchorsOf(Vs)); if (S.all.length > 1) paint(curP); };
+  const openPorts = vid => {
+    if (portEdit || !db) return;
+    portEdit = {vid, sel: null, marks: {}, pick: false};
+    document.body.classList.add("pedit");
+    const el = document.createElement("div"); el.className = "ped"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "Poprawianie położenia portów");
+    document.body.appendChild(el); portEdit.el = el;
+    const V0 = () => VOY.find(v => v.id === vid);
+    const num = v => parseFloat(String(v).replace(",", ".").replace(/[^0-9.\-]/g, ""));
+    const fmtC = (lon, lat) => [lat, lon].map(x => (+x).toFixed(5));
+    const panel = () => { const V = V0(); if (!V) return; const n = portEdit.sel, c = n ? V.ports[n] : null, o = n ? (V.portsOrig || {})[n] : null;
+      el.innerHTML = `<div class="ped-h"><b>Popraw położenie portów</b><span>${esc(vt(V))}</span><button type="button" class="btn sm" id="ped-x">Gotowe</button></div>
+        ${!n ? `<p class="hint2">Przeciągnij port na mapie w dobre miejsce albo kliknij go, żeby wpisać współrzędne lub wskazać miejsce kliknięciem. Zmiana dotyczy tego portu we wszystkich wyprawach${editOn() ? "" : " i od razu widzą ją wszyscy"}.</p>`
+        : `<div class="ped-p"><b>${esc(n)}</b>${isMoved(n) ? `<small>poprawiony</small>` : ""}</div>
+          <div class="ped-f"><label>Szerokość (N +, S −)<input id="ped-lat" inputmode="decimal" value="${fmtC(c[0], c[1])[0]}"></label>
+          <label>Długość (E +, W −)<input id="ped-lon" inputmode="decimal" value="${fmtC(c[0], c[1])[1]}"></label></div>
+          <div class="row"><button type="button" class="btn sm" id="ped-save">Zapisz współrzędne</button>
+          <button type="button" class="btn ghost sm" id="ped-pick">${portEdit.pick ? "Kliknij na mapie… (Esc anuluje)" : "Wskaż na mapie"}</button>
+          ${isMoved(n) && o ? `<button type="button" class="btn ghost sm" id="ped-reset">Przywróć pierwotne</button>` : ""}
+          <button type="button" class="btn ghost sm" id="ped-un">Inny port</button></div>`}
+        <p class="hint2" id="ped-s" role="status">${esc(portEdit.msg || "")}</p>`;
+      el.querySelector("#ped-x").onclick = closePorts;
+      if (!n) return;
+      el.querySelector("#ped-save").onclick = () => { const la = num(el.querySelector("#ped-lat").value), lo = num(el.querySelector("#ped-lon").value);
+        if (!(la >= -85 && la <= 85 && lo >= -180 && lo <= 180)) { el.querySelector("#ped-s").textContent = "Sprawdź współrzędne: szerokość od −85 do 85, długość od −180 do 180."; return; }
+        savePort(n, lo, la); };
+      el.querySelector("#ped-pick").onclick = () => { portEdit.pick = !portEdit.pick; map.getCanvas().style.cursor = portEdit.pick ? "crosshair" : ""; panel(); };
+      el.querySelector("#ped-un").onclick = () => { portEdit.sel = null; portEdit.pick = false; map.getCanvas().style.cursor = ""; marks(); panel(); };
+      const rs = el.querySelector("#ped-reset"); if (rs) rs.onclick = () => savePort(n, o[0], o[1]);
+    };
+    const marks = () => { const V = V0(); if (!V) return;
+      Object.values(portEdit.marks).forEach(m => m.remove()); portEdit.marks = {};
+      for (const [n, c] of Object.entries(V.ports)) {
+        const d = document.createElement("button"); d.type = "button"; d.className = "pmk" + (n === portEdit.sel ? " sel" : "") + (isMoved(n) ? " fixed" : "");
+        d.innerHTML = `<i></i><span>${esc(n)}</span>`; d.setAttribute("aria-label", "Port " + n + (n === portEdit.sel ? ", wybrany" : ""));
+        const m = new maplibregl.Marker({element: d, draggable: true, anchor: "left", offset: [-10, 0]}).setLngLat(c).addTo(map);
+        d.addEventListener("click", e => { e.stopPropagation(); portEdit.sel = n; portEdit.pick = false; map.getCanvas().style.cursor = ""; marks(); panel(); });
+        m.on("dragstart", () => { portEdit.sel = n; d.classList.add("sel"); });
+        m.on("dragend", () => { const p = m.getLngLat(); portEdit.sel = n; savePort(n, p.lng, p.lat); });
+        portEdit.marks[n] = m; }
+    };
+    const isMoved = n => { const V = V0(), f = PORTFIX[n], o = V && (V.portsOrig || {})[n]; return !!f && !(o && Math.abs(o[0] - f.lon) < 1e-5 && Math.abs(o[1] - f.lat) < 1e-5); };
+    const savePort = async (n, lon, lat) => { const st = () => el.querySelector("#ped-s");
+      portEdit.pick = false; map.getCanvas().style.cursor = "";
+      try { await db.doc("ports/" + portDoc(n)).set({name: n, lon: +(+lon).toFixed(5), lat: +(+lat).toFixed(5), t: new Date().toISOString(), by: uid || null});
+        PORTFIX[n] = {name: n, lon: +lon, lat: +lat, t: new Date().toISOString()}; rebuild(); redraw(); marks(); panel();
+        portEdit.msg = "Zapisano: " + n; if (st()) st().textContent = portEdit.msg; }
+      catch (e) { portEdit.msg = e.status === 403 ? "Tryb otwarty się skończył — nie zapisano." : "Nie udało się zapisać — spróbuj jeszcze raz."; if (st()) st().textContent = portEdit.msg; marks(); }
+    };
+    const onMap = e => { if (!portEdit || !portEdit.pick || !portEdit.sel) return; savePort(portEdit.sel, e.lngLat.lng, e.lngLat.lat); };
+    const onKey = e => { if (e.key === "Escape" && portEdit) { if (portEdit.pick) { portEdit.pick = false; map.getCanvas().style.cursor = ""; panel(); } else closePorts(); } };
+    map.on("click", onMap); document.addEventListener("keydown", onKey);
+    portEdit.off = () => { map.off("click", onMap); document.removeEventListener("keydown", onKey); };
+    portEdit.sync = () => { redraw(); marks(); panel(); };
+    const V = V0(), pts = Object.values(V.ports);
+    if (pts.length) map.fitBounds(bounds(pts), {padding: 80, maxZoom: 9, duration: reduce ? 0 : 800});
+    marks(); panel();
+  };
+  const closePorts = () => { if (!portEdit) return; portEdit.off(); Object.values(portEdit.marks).forEach(m => m.remove());
+    portEdit.el.remove(); map.getCanvas().style.cursor = ""; document.body.classList.remove("pedit"); portEdit = null; rerender(true); };
 
   // ---- board editor: a full-screen sheet, the same board scaled up; changes save themselves ----
   const openBoard = (V, key) => {
@@ -1456,7 +1536,7 @@ KYVELI	49	209,4	7"></textarea>
   const readCol = col => new Promise(ok => { let done = false, un = null;
     un = db.collection(col).onSnapshot(sn => { if (done) return; done = true; ok(sn.docs.map(d => [col + "/" + d.id, d.data()])); try { un && un(); } catch (e) {} }, () => { if (!done) { done = true; ok([]); } }); });
   const buildBackup = async progress => {
-    const docs = Object.fromEntries((await Promise.all(["voyages", "meta", "site", "review", "submissions", "canvas"].map(readCol))).flat());
+    const docs = Object.fromEntries((await Promise.all(["voyages", "meta", "site", "review", "submissions", "canvas", "ports"].map(readCol))).flat());
     const ids = new Set();
     for (const [k, d] of Object.entries(docs)) { if (k.startsWith("meta/")) { Object.values(d.slides || {}).forEach(c => (c.photos || []).forEach(i => ids.add(i)));
         Object.values(d.photos || {}).flat().forEach(i => ids.add(i)); if (d.cover) ids.add(d.cover); }
@@ -1477,6 +1557,8 @@ KYVELI	49	209,4	7"></textarea>
       state: REJECTED.includes(x.id) ? "odrzucone" : VOY.some(V => V.id === x.v && usedPhotos(V).has(x.id)) ? "wybrane" : "czeka na wybór"});
     for (const [bid, b] of Object.entries(CANVAS)) { const [v, key] = keyOfBoard(bid);
       for (const it of b.items || []) if (!inQueue.has(it.id)) ev.push({t: it.t || b.updated || "", v, key, who: it.author || "", id: it.id, kind: "board", state: "na slajdzie"}); }
+    for (const x of Object.values(PORTFIX)) { const V = VOY.find(v => v.portsOrig && v.portsOrig[x.name]);
+      ev.push({t: x.t || "", v: V ? V.id : "", key: "hero", who: "", id: null, kind: "port", name: x.name}); }
     // one entry per person, slide and kind within half an hour
     ev.sort((a, b) => b.t.localeCompare(a.t));
     const groups = [];
@@ -1494,6 +1576,10 @@ KYVELI	49	209,4	7"></textarea>
     const n = fresh.reduce((k, g) => k + g.items.filter(e => e.t > seen).length, 0), slides = new Set(fresh.map(g => g.v + g.key)).size;
     const when = t => t ? new Date(t).toLocaleString("pl", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
     const row = g => { const V = VOY.find(x => x.id === g.v), isNew = g.items.some(e => e.t > seen);
+      if (g.kind === "port") return `<li class="${isNew ? "new" : ""}"><div class="nthumbs"><span class="npin" aria-hidden="true"></span></div>
+        <div class="ntxt"><b>${g.items.length} ${plural(g.items.length, "port przesunięty", "porty przesunięte", "portów przesuniętych")}</b>
+          <span>${esc(g.items.map(e => e.name).join(", "))}</span><small>${when(g.t)} · nowe położenie widać we wszystkich wyprawach z tym portem</small></div>
+        ${V ? `<button type="button" class="btn ghost sm" data-show="${esc(g.v)}|hero">Pokaż</button>` : ""}</li>`;
       return `<li class="${isNew ? "new" : ""}"><div class="nthumbs">${g.items.slice(0, 4).map(e => `<img src="/_blob/${esc(e.id)}" alt="" loading="lazy">`).join("")}</div>
         <div class="ntxt"><b>${g.items.length} ${plural(g.items.length, "zdjęcie", "zdjęcia", "zdjęć")}</b> · ${g.who ? "fot. " + esc(g.who) : "bez autora"}
           <span>${V ? esc(vt(V)) + " · " + esc(keyLabel(V, g.key)) : "wyprawa usunięta"}</span>
@@ -1534,6 +1620,9 @@ KYVELI	49	209,4	7"></textarea>
     db.doc("site/texts").onSnapshot(sn => { TEXTS = sn.exists ? sn.data() : {}; if (mode === "home" || mode === "series") routeTo(); }, () => {});
     db.collection("canvas").onSnapshot(sn => { CANVAS = {}; sn.docs.forEach(x => { CANVAS[x.id] = x.data(); }); if (mode === "admin") renderNews(); else syncBadge();
       if (mode === "archive" && !boardEditing && !crop && modal.hidden) rerender(true); }, () => {});
+    db.collection("ports").onSnapshot(sn => { PORTFIX = {};
+      sn.docs.forEach(x => { const d = x.data(); if (d && d.name && isFinite(d.lon) && isFinite(d.lat) && (!PORTFIX[d.name] || String(d.t || "") > String(PORTFIX[d.name].t || ""))) PORTFIX[d.name] = d; });
+      if (portEdit) { rebuild(); portEdit.sync(); } else if (mode === "admin") { rebuild(); renderList(); renderNews(); } else { refresh(); syncBadge(); } }, () => {});
     db.doc("site/open").onSnapshot(sn => { OPEN_UNTIL = sn.exists ? sn.data().until || null : null;
       if (mode === "archive" && !boardEditing && !crop && modal.hidden) rerender(true); if (mode === "admin") renderOpen(); }, () => {});
     db.doc("review/state").onSnapshot(sn => { REJECTED = sn.exists ? sn.data().rejected || [] : []; if (mode === "admin") renderQueue(); }, () => {});

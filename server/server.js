@@ -100,7 +100,18 @@ const validBoard = d => typeof d.h === "number" && d.h > 0 && d.h <= 8 && Array.
     (it.author == null || (typeof it.author === "string" && it.author.length <= 80)));
 // open mode (site/open {until}, set by admins): anyone may add and arrange photos on the slide boards
 const openNow = () => { const u = (DB["site/open"] || {}).until; return !!u && Date.parse(u) > Date.now(); };
-const canWrite = (p, c, method) => c.admin || p === "submissions/" + c.uid || (method === "PUT" && p.startsWith("canvas/") && openNow());
+const openPath = p => p.startsWith("canvas/") || p.startsWith("ports/");
+const canWrite = (p, c, method) => c.admin || p === "submissions/" + c.uid || (method === "PUT" && openPath(p) && openNow());
+// a port correction: ports/<id> {name, lon, lat}; visitors may only move ports that exist in some voyage
+let seedPorts = null;
+const knownPort = name => { if (!seedPorts) { seedPorts = new Set();
+    try { const t = fs.readFileSync(path.join(PUB, "voyages.js"), "utf8"), i = t.indexOf("=");
+      for (const v of JSON.parse(t.slice(i + 1).trim().replace(/;$/, ""))) Object.keys(v.ports || {}).forEach(n => seedPorts.add(n)); } catch (e) { console.error("voyages.js ports:", e.message); } }
+  if (seedPorts.has(name)) return true;
+  return Object.entries(DB).some(([k, v]) => k.startsWith("voyages/") && v && v.ports && Object.prototype.hasOwnProperty.call(v.ports, name)); };
+const validPort = (d, admin) => typeof d.name === "string" && d.name.length > 0 && d.name.length <= 120 &&
+  typeof d.lon === "number" && d.lon >= -180 && d.lon <= 180 && typeof d.lat === "number" && d.lat >= -85 && d.lat <= 85 &&
+  (admin || knownPort(d.name)) && Object.keys(d).length <= 6;
 
 // ---------- http helpers ----------
 const CSP = "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://server.arcgisonline.com; connect-src 'self' https://server.arcgisonline.com";
@@ -208,10 +219,12 @@ const server = http.createServer(async (req, res) => {
 
     if (P === "/api/doc") { const p = url.searchParams.get("path"); if (!validDoc(p)) return send(res, 400, {error: "path"});
       if (M === "GET") { if (!canRead(p, c)) return send(res, 403, {error: "permission_denied"}); return send(res, 200, {exists: p in DB, data: DB[p] ?? null}); }
-      if (!canWrite(p, c, M)) return send(res, 403, {error: openNow() || !p.startsWith("canvas/") ? "permission_denied" : "open_mode_ended"});
-      if (!c.admin && p.startsWith("canvas/") && limited("canvas:" + c.ip, 600, 3600e3)) return send(res, 429, {error: "too_many"});
+      if (!canWrite(p, c, M)) return send(res, 403, {error: openNow() || !openPath(p) ? "permission_denied" : "open_mode_ended"});
+      if (!c.admin && openPath(p) && limited("canvas:" + c.ip, 600, 3600e3)) return send(res, 429, {error: "too_many"});
       if (M === "PUT") { const d = await readJson(req, c.admin ? 2097152 : 262144); if (!d || typeof d !== "object" || Array.isArray(d)) return send(res, 400, {error: "data"});
         if (p.startsWith("canvas/") && !validBoard(d)) return send(res, 400, {error: "board"});
+        if (p.startsWith("ports/") && !validPort(d, c.admin)) return send(res, 400, {error: "port"});
+        if (p.startsWith("ports/")) d.t = new Date().toISOString();   // server time: the newest correction of a port wins
         const had = p in DB, prev = DB[p]; DB[p] = d;
         try { await save(); } catch (e) { if (had) DB[p] = prev; else delete DB[p]; throw e.status ? e : DISK_FULL; }
         broadcast(p); return send(res, 200, {}); }

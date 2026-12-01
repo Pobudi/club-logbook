@@ -193,8 +193,12 @@ const serveStatic = (req, res, url) => {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return send(res, 404, "nie znaleziono", "text/plain; charset=utf-8");
     const ext = path.extname(file), gz = /\bgzip\b/.test(req.headers["accept-encoding"] || "") && fs.existsSync(file + ".gz");
-    res.writeHead(200, {"Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=86400",
-      ...(gz ? {"Content-Encoding": "gzip", Vary: "Accept-Encoding"} : {})});
+    // code and pages are revalidated on every load (cheap 304s), so a deploy reaches everyone at once; pictures may be cached
+    const code = /^\.(html|js|css|json)$/.test(ext), tag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}${gz ? "-gz" : ""}"`;
+    const head = {"Content-Type": TYPES[ext] || "application/octet-stream", "Cache-Control": code ? "no-cache" : "public, max-age=86400", ETag: tag,
+      ...(gz ? {"Content-Encoding": "gzip"} : {}), Vary: "Accept-Encoding"};
+    if (req.headers["if-none-match"] === tag) { res.writeHead(304, head); return res.end(); }
+    res.writeHead(200, head);
     if (req.method === "HEAD") return res.end();
     fs.createReadStream(gz ? file + ".gz" : file).pipe(res);
   });

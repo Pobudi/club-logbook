@@ -90,8 +90,22 @@ const ctxOf = (req, res) => {
 
 // who may read and write what (mirrors the rules on claude.ai)
 const canRead = (p, c) => { const [col, id] = p.split("/");
-  if (col === "config") return c.admin; if (col === "submissions") return c.admin || id === c.uid; return true; };
-const canList = (col, c) => (col === "config" || col === "submissions") ? c.admin : true;
+  if (col === "config" || col === "bin") return c.admin; if (col === "submissions") return c.admin || id === c.uid; return true; };
+const canList = (col, c) => (col === "config" || col === "submissions" || col === "bin") ? c.admin : true;
+// the bin (bin/<photo id>): a photo taken off a slide board and not on any other board lands here, whoever removed it
+// (admins or visitors in open mode). Putting it back on any board takes it out of the bin. Returns undo steps.
+const boardIds = d => new Set(((d && d.items) || []).map(it => it && it.id).filter(Boolean));
+const onAnyBoard = (id, skip) => Object.entries(DB).some(([k, v]) => k.startsWith("canvas/") && k !== skip && boardIds(v).has(id));
+const legacyIds = p => { const bid = p.slice(7), i = bid.indexOf("__"); if (i < 0) return [];
+  const m = DB["meta/" + bid.slice(0, i)], cfg = m && m.slides && m.slides[bid.slice(i + 2).replace(/-/g, ":")];
+  return cfg && Array.isArray(cfg.photos) ? cfg.photos : []; };
+const binDiff = (p, next, c) => { const prev = DB[p], before = prev ? boardIds(prev) : new Set(legacyIds(p)), after = boardIds(next), undo = [], now = new Date().toISOString();
+  const authorOf = id => { const it = ((prev && prev.items) || []).find(x => x && x.id === id); return it && it.author ? String(it.author).slice(0, 80) : null; };
+  for (const id of before) if (!after.has(id) && /^[a-f0-9]{32}$/.test(id) && !onAnyBoard(id, p)) {
+    undo.push(["bin/" + id, DB["bin/" + id]]); DB["bin/" + id] = {id, from: p.slice(7), t: now, by: c.admin ? c.login || "admin" : "gość (tryb otwarty)", author: authorOf(id)}; }
+  for (const id of after) if (DB["bin/" + id]) { undo.push(["bin/" + id, DB["bin/" + id]]); delete DB["bin/" + id]; }
+  return undo; };
+const undoAll = undo => { for (const [k, v] of undo.reverse()) { if (v === undefined) delete DB[k]; else DB[k] = v; } };
 // a slide board: {h, items: [{id, x, y, w, ar, z, rot, author, by}]}, photos must exist on the server
 const validBoard = d => typeof d.h === "number" && d.h > 0 && d.h <= 8 && Array.isArray(d.items) && d.items.length <= 80 &&
   d.items.every(it => it && /^[a-f0-9]{32}$/.test(it.id) && fs.existsSync(path.join(BLOBS, it.id)) &&
@@ -225,13 +239,27 @@ const server = http.createServer(async (req, res) => {
         if (p.startsWith("canvas/") && !validBoard(d)) return send(res, 400, {error: "board"});
         if (p.startsWith("ports/") && !validPort(d, c.admin)) return send(res, 400, {error: "port"});
         if (p.startsWith("ports/")) d.t = new Date().toISOString();   // server time: the newest correction of a port wins
+        const undo = p.startsWith("canvas/") ? binDiff(p, d, c) : [];
         const had = p in DB, prev = DB[p]; DB[p] = d;
-        try { await save(); } catch (e) { if (had) DB[p] = prev; else delete DB[p]; throw e.status ? e : DISK_FULL; }
-        broadcast(p); return send(res, 200, {}); }
-      if (M === "DELETE") { const prev = DB[p]; delete DB[p];
-        try { await save(); } catch (e) { if (prev !== undefined) DB[p] = prev; throw e.status ? e : DISK_FULL; }
-        broadcast(p); return send(res, 200, {}); }
+        try { await save(); } catch (e) { if (had) DB[p] = prev; else delete DB[p]; undoAll(undo); throw e.status ? e : DISK_FULL; }
+        broadcast(p); undo.forEach(([k]) => broadcast(k)); return send(res, 200, {}); }
+      if (M === "DELETE") { const undo = p.startsWith("canvas/") ? binDiff(p, null, c) : [];
+        const prev = DB[p]; delete DB[p];
+        try { await save(); } catch (e) { if (prev !== undefined) DB[p] = prev; undoAll(undo); throw e.status ? e : DISK_FULL; }
+        broadcast(p); undo.forEach(([k]) => broadcast(k)); return send(res, 200, {}); }
       return send(res, 405, {error: "method"}); }
+    // admins: delete a photo for good (from the bin or the rejected ones). Refused while it is on a slide board.
+    if (P === "/api/blob" && M === "DELETE") { if (!c.admin) return send(res, 403, {error: "permission_denied"});
+      const id = url.searchParams.get("id") || ""; if (!/^[a-f0-9]{32}$/.test(id)) return send(res, 400, {error: "id"});
+      if (onAnyBoard(id, null)) return send(res, 409, {error: "in_use"});
+      const touched = [];
+      if (DB["bin/" + id]) { touched.push(["bin/" + id, DB["bin/" + id]]); delete DB["bin/" + id]; }
+      for (const [k, v] of Object.entries(DB)) if (k.startsWith("submissions/") && v && Array.isArray(v.items) && v.items.some(it => it && it.id === id)) {
+        touched.push([k, v]); DB[k] = {...v, items: v.items.filter(it => !it || it.id !== id)}; }
+      const rv = DB["review/state"]; if (rv && Array.isArray(rv.rejected) && rv.rejected.includes(id)) { touched.push(["review/state", rv]); DB["review/state"] = {...rv, rejected: rv.rejected.filter(x => x !== id)}; }
+      try { await save(); } catch (e) { for (const [k, v] of touched.reverse()) DB[k] = v; throw e.status ? e : DISK_FULL; }
+      try { fs.unlinkSync(path.join(BLOBS, id)); } catch (e) {}
+      touched.forEach(([k]) => broadcast(k)); return send(res, 200, {}); }
     if (P === "/api/col" && M === "GET") { const col = url.searchParams.get("path"); if (!validCol(col)) return send(res, 400, {error: "path"});
       if (!canList(col, c)) return send(res, 403, {error: "permission_denied"});
       return send(res, 200, Object.keys(DB).filter(k => k.startsWith(col + "/")).map(k => ({id: k.slice(col.length + 1), data: DB[k]}))); }

@@ -399,11 +399,13 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
         const one = L.boats.length === 1, b0 = L.boats[0];
         out.push({key: "leg:" + li, html: `<section class="step leg">${bgImg(V, "leg:" + li, slideBg(V, "leg:" + li) || realPhotos(V, L.stops[0])[0] || ph(), true)}<div class="over">
           <div class="kick">${multi ? esc(vt(V)) + " · " : ""}Rejs ${li + 1} z ${V.legs.length}${legDates(L) ? " · " + legDates(L) : ""}</div><h2>${route(L.stops)}</h2>
-          ${stats(fmt(L.nm), fmt(L.h), one ? `<div>${kn(L.nm / L.h)} w<small>średnio</small></div>` : `<div>${L.boats.length}<small>${plural(L.boats.length, "jacht", "jachty", "jachtów")}</small></div>`)}
-          <div class="facts"><span class="w">${esc(L.stops.join(" · "))}</span></div>${boardHtml(V, "leg:" + li)}${tools(V, "leg:" + li)}</div></section>`,
+          ${stats(fmt(L.nm), fmt(L.h), one ? `<div>${b0.crew == null ? "—" : fmt(b0.crew)}<small>${b0.crew == null ? "załoga: brak danych" : plural(b0.crew, "osoba", "osoby", "osób") + " w załodze"}</small></div><div>${kn(L.nm / L.h)} w<small>średnio</small></div>` : `<div>${L.boats.length}<small>${plural(L.boats.length, "jacht", "jachty", "jachtów")}</small></div>`)}
+          ${one ? `<div class="fleet"><span class="kick">Jacht</span><span class="chip">${esc(b0.name)}</span></div>` : ""}
+          <div class="facts"><span class="w">${esc(L.stops.join(" · "))}</span></div>${boardHtml(V, "leg:" + li)}${tools(V, "leg:" + li)}${one && editOn() && mode !== "present" ? `<div class="stools"><button type="button" class="tbtn ed" data-ed="${esc(V.id)}|boats:${li}">Edytuj jacht i załogę</button></div>` : ""}</div></section>`,
           cam: lr ? {from: lr.start, to: lr.end} : {pts: stopPts(L)}, upto: lr ? lr.start : last, port: L.stops[0] || null});
-        // short page: who sailed this leg
+        // short page: who sailed this leg (only for flotillas; one boat is shown on the leg slide itself)
         const vars = L.routes.length > 1;
+        if (!one || vars) {
         const rows = L.boats.map(b => [`${vars ? sw(b.route) : ""}${esc(b.name)}`, b.crew == null ? "—" : fmt(b.crew), fmt(b.h) + " h", fmt(b.nm) + " Mm", kn(b.nm / b.h) + " w"]);
         out.push({key: "boats:" + li, html: `<section class="step boats"><div class="kick">Rejs ${li + 1} · ${one ? "jacht i załoga" : "jachty i załogi"}</div>
           <h2 class="name">${one ? esc(b0.name) : nJacht(L.boats.length)}</h2>
@@ -411,7 +413,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
             : table(["Jacht", "Załoga", "Godziny", "Mile", "Średnio"], rows, ["Razem", crewTxt(L.crew, L.crewKnown), fmt(L.h) + " h", fmt(L.nm) + " Mm", kn(L.nm / L.h) + " w"])}
           ${vars ? `<div class="vars"><b>Warianty trasy</b>${L.routes.map((R, i) => `<p>${sw(i)}<span>${esc(R.stops.join(" → "))}<small> · ${nJacht(L.boats.filter(b => b.route === i).length)}</small></span></p>`).join("")}</div>` : ""}
           ${!L.crewKnown ? `<p class="note">Brak danych o liczbie osób — administrator może je uzupełnić.</p>` : ""}${tools(V, "boats:" + li, false)}</section>`,
-          cam: {pts: legPts(L).length ? legPts(L) : stopPts(L)}, upto: lr ? lr.start : last, port: null, fleet: vars ? [vi, li] : null});
+          cam: {pts: legPts(L).length ? legPts(L) : stopPts(L)}, upto: lr ? lr.start : last, port: null, fleet: vars ? [vi, li] : null}); }
         if (lr) last = lr.end;
         lh.forEach(h => out.push({key: `hop:${li}:${h.idx}`, html: `<section class="step"><div class="kick">Rejs ${li + 1} · etap ${h.idx + 1} z ${h.n}</div>
           <h2 class="name">${esc(h.to)}</h2>

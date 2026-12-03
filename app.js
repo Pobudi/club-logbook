@@ -437,13 +437,16 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     return out;
   };
   const go = i => {
-    if (!S || i === cur) return; cur = i; const s = steps[i];
+    if (!S || i === cur) return; cur = i; const s = steps[i]; closeSpot();
     const wide = innerWidth > 860, track = S.all.length > 1, p1 = track ? S.prog(Math.min(s.upto, S.all.length - 1)) : 0;
-    if (s.cam.chase && track) animate(p1, {chase: true, zoom: wide ? 7.3 : 6.4});
+    let moving = 0;
+    if (s.cam.chase && track) { animate(p1, {chase: true, zoom: wide ? 7.3 : 6.4}); moving = lastDur; }
     else { const pts = s.cam.pts || (s.cam.all ? S.all : S.all.slice(s.cam.from, s.cam.to + 1));
       if (pts.length) { const c = map.cameraForBounds(bounds(pts), {padding: wide ? 70 : 36});
         const cam = {center: c.center.toArray ? c.center.toArray() : [c.center.lng, c.center.lat], zoom: Math.min(pts.length > 1 ? 8.6 : 7, c.zoom)};
-        if (track) animate(p1, cam); else map.easeTo({...cam, duration: reduce ? 0 : 1200}); } }
+        if (track) { animate(p1, cam); moving = lastDur; } else { map.easeTo({...cam, duration: reduce ? 0 : 1200}); moving = reduce ? 0 : 1200; } } }
+    // presentation: once the boat has arrived, the slide's photos come up big over everything
+    if (mode === "present" && presOpts.zoom !== false && secs[i] && secs[i].querySelector(".board .bi")) spotT = setTimeout(() => openSpot(i), moving + (reduce ? 0 : 350));
     Object.entries(labels).forEach(([p, el]) => el.classList.toggle("on", p === s.port));
     map.getSource("fleet").setData(s.fleet ? legFleet(S.Vs[s.fleet[0]].legs[s.fleet[1]]) : empty);
     if (mode === "present") { const ov = !!s.overview;
@@ -452,8 +455,55 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     cnt.textContent = `${i + 1} / ${steps.length}`; prev.disabled = i === 0; next.disabled = i === steps.length - 1;
     scheduleAuto();
   };
+  // ---- presentation: the slide's photo board, zoomed in over the map and the panel ----
+  let spot = null, spotT = 0;
+  const spotEl = document.createElement("div"); spotEl.className = "spot"; spotEl.hidden = true; spotEl.setAttribute("role", "dialog"); spotEl.setAttribute("aria-label", "Zdjęcia ze slajdu");
+  document.body.appendChild(spotEl);
+  const closeSpot = (fast = true) => { clearTimeout(spotT); if (!spot) return; const el = spotEl; spot = null;
+    el.classList.remove("in"); el.classList.add("out"); setTimeout(() => { if (!spot) { el.hidden = true; el.classList.remove("out"); el.innerHTML = ""; } }, fast ? 220 : 400); };
+  // the photos as justified rows that fill the screen (each keeps the shape of its frame on the slide);
+  // tries every number of rows and keeps the one with the biggest photos
+  const collage = (ars, W, H, gap) => { const n = ars.length; let best = null;
+    for (let r = 1; r <= n; r++) { const tot = ars.reduce((a, b) => a + b, 0), rows = []; let row = [], sum = 0, left = tot;
+      ars.forEach((a, k) => { row.push(k); sum += a; const want = left / (r - rows.length);
+        if (rows.length < r - 1 && sum >= want * 0.92 && n - k - 1 >= r - rows.length - 1) { rows.push(row); left -= sum; row = []; sum = 0; } });
+      if (row.length) rows.push(row); if (rows.length !== r) continue;
+      const hs = rows.map(rw => (W - gap * (rw.length - 1)) / rw.reduce((a, k) => a + ars[k], 0));
+      const th = hs.reduce((a, b) => a + b, 0) + gap * (rows.length - 1), f = Math.min(1, (H - gap * (rows.length - 1)) / (th - gap * (rows.length - 1)));
+      const area = rows.reduce((a, rw, ri) => a + rw.reduce((b, k) => b + (hs[ri] * f) ** 2 * ars[k], 0), 0);
+      if (!best || area > best.area) best = {rows, hs: hs.map(h => h * f), area}; }
+    const out = [], th = best.hs.reduce((a, b) => a + b, 0) + gap * (best.rows.length - 1); let y = (H - th) / 2;
+    best.rows.forEach((rw, ri) => { const h = best.hs[ri], rwW = rw.reduce((a, k) => a + ars[k] * h, 0) + gap * (rw.length - 1); let x = (W - rwW) / 2;
+      rw.forEach(k => { out[k] = {x, y, w: ars[k] * h, h}; x += ars[k] * h + gap; }); y += h + gap; });
+    return out; };
+  const openSpot = i => { const src = secs[i] && secs[i].querySelector(".board"); if (!src || i !== cur || mode !== "present") return;
+    // reading order on the slide: top to bottom, left to right
+    const its = [...src.querySelectorAll(".bi")].map(el => ({el, r: el.getBoundingClientRect()})).filter(o => o.r.width > 4 && o.r.height > 4)
+      .sort((a, b) => Math.abs(a.r.top - b.r.top) > Math.min(a.r.height, b.r.height) / 2 ? a.r.top - b.r.top : a.r.left - b.r.left);
+    if (!its.length) return;
+    const top = 68, side = innerWidth > 860 ? 40 : 12, W = innerWidth - 2 * side, H = innerHeight - top - (innerWidth > 860 ? 100 : 90);
+    // big, the whole photo is shown (its own shape, not the crop of the small frame)
+    const ar = o => { const im = o.el.querySelector("img"); return im && im.naturalWidth ? im.naturalWidth / im.naturalHeight : o.r.width / o.r.height; };
+    const L = collage(its.map(ar), W, H, innerWidth > 860 ? 14 : 8);
+    const name = secs[i].querySelector(".name"), kick = secs[i].querySelector(".kick");
+    spotEl.innerHTML = `<div class="spot-bg"></div><div class="spot-cap" style="left:${side}px;bottom:${innerWidth > 860 ? 46 : 30}px">${kick ? `<span>${esc(kick.textContent)}</span>` : ""}${name ? `<b>${esc(name.textContent)}</b>` : ""}</div>` +
+      its.map((o, k) => { const im = o.el.querySelector("img"), cr = im.dataset.credit || "", p = L[k];
+        return `<button type="button" class="spi" style="left:${side + p.x}px;top:${top + p.y}px;width:${p.w}px;height:${p.h}px" aria-label="Powiększ zdjęcie${cr ? ", fot. " + esc(cr) : ""}">
+          <img src="${esc(im.src)}" alt="" data-credit="${esc(cr)}">${cr ? `<span class="bcr">fot. ${esc(cr)}</span>` : ""}</button>`; }).join("");
+    // every photo starts exactly over its small frame on the slide, then flies to its place
+    const els = [...spotEl.querySelectorAll(".spi")];
+    els.forEach((e, k) => { const r = its[k].r, p = L[k]; e.style.transform = `translate(${r.left - side - p.x}px,${r.top - top - p.y}px) scale(${r.width / p.w},${r.height / p.h})`;
+      e.style.transitionDelay = (reduce ? 0 : Math.min(k * 40, 300)) + "ms"; });
+    spotEl.hidden = false; spotEl.classList.remove("out"); spot = {i}; void spotEl.offsetWidth;
+    spotEl.classList.add("in"); els.forEach(e => { e.style.transform = ""; }); };
+  spotEl.addEventListener("click", e => { const bi = e.target.closest(".spi");
+    if (bi) { const im = bi.querySelector("img"); lbi.src = im.src; $("#lbc").textContent = im.dataset.credit ? "fot. " + im.dataset.credit : ""; lb.classList.add("open"); $("#lbx").focus(); return; }
+    closeSpot(); });
+  addEventListener("keydown", e => { if (e.key === "Escape" && spot && !lb.classList.contains("open")) closeSpot(); });
+  addEventListener("resize", () => closeSpot());
+
   // ---- automatic slides: the next slide comes N seconds after the boat reaches the current one ----
-  let presOpts = {title: "", auto: false, sec: 8}, autoT = 0, autoPaused = false;
+  let presOpts = {title: "", auto: false, sec: 8, zoom: true}, autoT = 0, autoPaused = false;
   try { presOpts = {...presOpts, ...JSON.parse(sessionStorage.getItem("akz-pres") || "{}")}; } catch (e) {}
   const autobtn = $("#autobtn");
   const scheduleAuto = () => { clearTimeout(autoT);
@@ -481,7 +531,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   const navMode = m => { [cnt, prev, next].forEach(el => el.hidden = m !== "story"); homebtn.hidden = m === "home";
     const pres = m === "story" && mode === "present"; $("#fsbtn").hidden = !pres; $("#cleanbtn").hidden = !pres;
     if (!pres) { document.body.classList.remove("clean", "peek"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } };
-  const stopStory = () => { clearTimeout(autoT); autoPaused = false; autobtn.hidden = true; if (typeof endPick === "function" && picking) endPick(); draftMarkers.forEach(m => m.remove()); draftMarkers = []; S = null; if (io) io.disconnect(); cancelAnimationFrame(anim); boat.remove(); cur = -1;
+  const stopStory = () => { closeSpot(); clearTimeout(autoT); autoPaused = false; autobtn.hidden = true; if (typeof endPick === "function" && picking) endPick(); draftMarkers.forEach(m => m.remove()); draftMarkers = []; S = null; if (io) io.disconnect(); cancelAnimationFrame(anim); boat.remove(); cur = -1;
     map.getSource("wake").setData(empty); map.getSource("plan").setData(empty); map.getSource("fleet").setData(empty); };
   const card = (v, i) => `<div class="vcard" data-i="${i}">
     <button type="button" class="vopen"><img src="${coverOf(v, VOY.indexOf(v))}" alt="">
@@ -598,14 +648,15 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
         <label>Tytuł slajdu startowego<input id="po-title" value="${esc(presOpts.title || "Co dziś pokażemy")}" maxlength="80"></label>
         <label class="radio"><input type="checkbox" id="po-auto"${presOpts.auto ? " checked" : ""}> Automatyczne przechodzenie slajdów</label>
         <label id="po-secw">Ile sekund na slajd (po dopłynięciu łódki)<input id="po-sec" type="number" min="2" max="120" step="1" value="${presOpts.sec}"></label>
-        <p class="hint2">W trakcie: <b>P</b> — pauza, <b>H</b> — ukryj przyciski, <b>F</b> — pełny ekran, strzałki — ręcznie dalej/wstecz.</p></div>`;
+        <label class="radio"><input type="checkbox" id="po-zoom"${presOpts.zoom !== false ? " checked" : ""}> Po dopłynięciu łódki powiększaj zdjęcia na cały ekran</label>
+        <p class="hint2">W trakcie: <b>P</b> — pauza, <b>Esc</b> lub kliknięcie obok — schowaj powiększone zdjęcia, <b>H</b> — ukryj przyciski, <b>F</b> — pełny ekran, strzałki — ręcznie dalej/wstecz.</p></div>`;
       const sync2 = () => { $("#po-sec").disabled = !$("#po-auto").checked; $("#po-secw").classList.toggle("off", !$("#po-auto").checked); };
       $("#po-auto").addEventListener("change", sync2); sync2();
       $("#pd-go").disabled = false; $("#pd-go").textContent = "Rozpocznij prezentację"; $("#pd-x").textContent = "← Wstecz"; $("#po-title").focus();
       return;
     }
     const sec = Math.max(2, Math.min(120, Math.round(+$("#po-sec").value || 8)));
-    presOpts = {title: $("#po-title").value.trim() || "Co dziś pokażemy", auto: $("#po-auto").checked, sec};
+    presOpts = {title: $("#po-title").value.trim() || "Co dziś pokażemy", auto: $("#po-auto").checked, sec, zoom: $("#po-zoom").checked};
     try { sessionStorage.setItem("akz-pres", JSON.stringify(presOpts)); } catch (e) {}
     picked = new Set(dlgIds); dlg.hidden = true; dlgStep = 1;
     const h = "prezentacja--" + dlgIds.join("--");

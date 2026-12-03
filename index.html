@@ -322,6 +322,19 @@ body.pedit .lbl{display:none}
 .pmk:active{cursor:grabbing}
 .npin{display:block;width:22px;height:22px;margin:auto;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pin)}
 @media (max-width:700px){.ped{left:8px;right:8px;bottom:8px;width:auto}}
+/* presentation: the slide's photos zoomed in over the map */
+.spot{position:fixed;inset:0;z-index:4}
+.spot-bg{position:absolute;inset:0;background:rgba(5,10,16,.72);opacity:0;transition:opacity .45s ease}
+.spot.in .spot-bg{opacity:1}
+.spi{all:unset;position:absolute;box-sizing:border-box;cursor:zoom-in;transform-origin:0 0;overflow:hidden;border-radius:4px;box-shadow:0 14px 36px rgba(0,0,0,.55);transition:transform .65s cubic-bezier(.2,.8,.2,1),opacity .2s}
+.spi img{width:100%;height:100%;object-fit:cover;display:block}
+.spi .bcr{font-size:15px;right:12px;bottom:9px}
+.spi:focus-visible{outline:3px solid var(--wake)}
+.spot-cap{position:absolute;display:flex;gap:10px;align-items:baseline;color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.8);opacity:0;transition:opacity .3s .35s}
+.spot-cap span{font:600 15px 'Barlow Condensed',sans-serif;color:var(--pin)}.spot-cap b{font:700 24px 'Barlow Condensed',sans-serif}
+.spot.in .spot-cap{opacity:1}
+.spot.out .spot-bg,.spot.out .spi,.spot.out .spot-cap{opacity:0;transition:opacity .2s}
+@media (prefers-reduced-motion:reduce){.spi,.spot-bg,.spot-cap{transition:none}}
 </style>
 </head>
 <body>

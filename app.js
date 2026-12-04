@@ -342,7 +342,8 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     const n = ids.length, cols = n === 1 ? 1 : n <= 4 ? 2 : 3, rows = Math.ceil(n / cols), g = 0.02, w = (1 - g * (cols - 1)) / cols, h = (1 - g * (rows - 1)) / rows;
     return {v: 2, legacy: true, items: ids.map((id, i) => ({id, x: (i % cols) * (w + g), y: Math.floor(i / cols) * (h + g), w, h, ar: 0.6667, z: i + 1,
       author: credit(V, id) || (SUBS.find(x => x.id === id) || {}).author || undefined}))}; };
-  const boardOf = (V, key) => normBoard(CANVAS[boardId(V, key)]) || legacyBoard(V, key);
+  const uniq = b => { if (!b) return b; const seen = new Set(); return {...b, items: b.items.filter(it => it && !seen.has(it.id) && seen.add(it.id))}; };
+  const boardOf = (V, key) => uniq(normBoard(CANVAS[boardId(V, key)]) || legacyBoard(V, key));
   const itemCss = it => `left:${it.x * 100}%;top:${it.y * 100}%;width:${it.w * 100}%;height:${it.h * 100}%;z-index:${(it.z || 0) + 10}${it.rot ? `;transform:rotate(${it.rot}deg)` : ""}`;
   const authorOf = (V, it) => it.author != null ? it.author : credit(V, it.id) || (SUBS.find(x => x.id === it.id) || {}).author || "";
   const boardHtml = (V, key) => { const b = boardOf(V, key); if (!b || !b.items.length) return "";
@@ -1196,7 +1197,7 @@ KYVELI	49	209,4	7"></textarea>
   const urlOf = id => "/_blob/" + id;
   const usedPhotos = V => new Set([...Object.values(V.slides || {}).flatMap(s => s.photos || []),
     ...Object.entries(CANVAS).filter(([k]) => k.startsWith(V.id + "__")).flatMap(([, b]) => (b.items || []).map(it => it.id))]);
-  const pendingFor = (V, key) => { const used = usedPhotos(V); return SUBS.filter(s => s.v === V.id && (!key || s.key === key) && !REJECTED.includes(s.id) && !used.has(s.id)); };
+  const pendingFor = (V, key) => { const used = usedPhotos(V); return SUBS.filter(s => s.v === V.id && (!key || s.key === key) && !REJECTED.includes(s.id) && !used.has(s.id) && !BIN.some(b => b.id === s.id)); };
   const shrink = async file => {
     let bmp; try { bmp = await createImageBitmap(file); } catch (e) { return file; } const s = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
@@ -1420,6 +1421,9 @@ KYVELI	49	209,4	7"></textarea>
     if (boardEditing || !db) return;
     const id = boardId(V, key), cur = boardOf(V, key), A = slideAspect(key);
     const B = cur ? JSON.parse(JSON.stringify(cur)) : {v: 2, items: []};
+    { const seen = new Set(); B.items = B.items.filter(it => it && !seen.has(it.id) && seen.add(it.id)); }   // a photo appears once on a board
+    const removed = new Set();
+    const drop = it => { removed.add(it.id); B.items = B.items.filter(x => x.id !== it.id); sel = null; };
     boardEditing = id;
     const el = document.createElement("div"); el.className = "bed"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Układanie zdjęć");
     el.innerHTML = `<div class="bed-bar">
@@ -1489,13 +1493,13 @@ KYVELI	49	209,4	7"></textarea>
       const zs = B.items.map(x => x.z || 0);
       if (a === "front") it.z = Math.max(...zs) + 1; if (a === "back") it.z = Math.min(...zs) - 1;
       if (a === "l" || a === "r") it.rot = ((it.rot || 0) + (a === "l" ? -5 : 5)) % 360;
-      if (a === "del") { B.items = B.items.filter(x => x !== it); sel = null; }
+      if (a === "del") { drop(it); drawTray(); }
       draw(); save(); });
     const keys = e => { if (e.key === "Escape") { close(); return; }
       const it = item(sel); if (!it || e.target.tagName === "INPUT") return;
       const d = e.shiftKey ? 0.05 : 0.01, mv = {ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d]}[e.key];
       if (mv) { e.preventDefault(); it.x += mv[0]; it.y += mv[1]; fitItem(it); draw(); save(); }
-      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); B.items = B.items.filter(x => x !== it); sel = null; draw(); save(); } };
+      if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); drop(it); drawTray(); draw(); save(); } };
     document.addEventListener("keydown", keys);
     // add photos: they land in a cascade where the board is currently scrolled to
     el.querySelector("#bed-f").addEventListener("change", async e => {
@@ -1508,7 +1512,7 @@ KYVELI	49	209,4	7"></textarea>
           const ar = bmp ? bmp.height / bmp.width : 0.75; const r = await assets.upload(blob);
           const it = {id: r.id, t: new Date().toISOString(), x: 0.04 + (k % 6) * 0.08, y: 0.04 + (k % 6) * 0.06, ...boxFor(ar), ar: +ar.toFixed(4),
             z: Math.max(0, ...B.items.map(x => x.z || 0)) + 1, author: author || undefined, by: uid || undefined};
-          B.items.push(fitItem(it)); sel = it.id; k++; draw();
+          if (!item(it.id)) B.items.push(fitItem(it)); removed.delete(it.id); sel = it.id; k++; draw();
         } catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane." : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + f.name : "Nie udało się wysłać: " + f.name; }
       }
       if (k) save();
@@ -1532,11 +1536,15 @@ KYVELI	49	209,4	7"></textarea>
       catch (e) { st.textContent = "Nie udało się przenieść — zdjęcie zostaje tutaj."; } });
     // admin: photos of this voyage still waiting in the review queue, one click puts them on this board
     const tray = el.querySelector("#bed-tray");
-    const drawTray = () => { if (!tray) return; const onBoard = new Set(B.items.map(x => x.id)), q = pendingFor(V).filter(x => !onBoard.has(x.id));
+    const drawTray = () => { if (!tray) return; const onBoard = new Set(B.items.map(x => x.id)), q = pendingFor(V).filter(x => !onBoard.has(x.id) && !removed.has(x.id));
       tray.innerHTML = q.length ? `<span>Czekają na wybór (${q.length}) — kliknij, aby dodać na tę tablicę:</span>${q.map(x =>
         `<button type="button" data-q="${esc(x.id)}" title="${esc([keyLabel(V, x.key), x.author && "fot. " + x.author].filter(Boolean).join(" · "))}"><img src="/_blob/${esc(x.id)}" alt="Zdjęcie z kolejki${x.author ? ", autor " + esc(x.author) : ""}"></button>`).join("")}` : ""; };
+    const adding = new Set();
     if (tray) tray.addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (!b) return; const q = SUBS.find(x => x.id === b.dataset.q); if (!q) return;
-      const img = new Image(); img.onload = () => { const ar = img.naturalHeight / img.naturalWidth || 0.75, n = B.items.length;
+      // a second click while the picture is still loading must not add it twice
+      if (adding.has(q.id) || item(q.id)) return; adding.add(q.id); b.disabled = true;
+      const img = new Image(); img.onerror = () => { adding.delete(q.id); b.disabled = false; };
+      img.onload = () => { adding.delete(q.id); if (item(q.id)) return; const ar = img.naturalHeight / img.naturalWidth || 0.75, n = B.items.length;
         B.items.push(fitItem({id: q.id, t: new Date().toISOString(), x: 0.04 + (n % 6) * 0.08, y: 0.04 + (n % 6) * 0.06, ...boxFor(ar), ar: +ar.toFixed(4),
           z: topZ(B.items), author: q.author || undefined, by: uid || undefined}));
         sel = q.id; draw(); drawTray(); save(); }; img.src = "/_blob/" + q.id; });

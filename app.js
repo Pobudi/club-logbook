@@ -278,7 +278,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   map.on("click", "others-hit", e => { if (mode === "present" || !e.features.length) return; tip.hidden = true; tipId = null; location.hash = e.features[0].properties.id; });
   const bounds = cs => cs.reduce((b, c) => b.extend(c), new maplibregl.LngLatBounds(cs[0], cs[0]));
 
-  let S = null, curP = 0, anim = 0, lastDur = 0;
+  let S = null, curP = 0, anim = 0, lastDur = 0, instant = false;   // instant: jump the boat and the camera (redrawing the same slide)
   const grad = (p, col) => {
     const st = []; const add = (x, c) => { if (st.length && x <= st[st.length - 2] + 1e-9) st.splice(-2, 2); st.push(x, c); };
     for (const b of S.breaks) { const a = S.prog(b - 1), c = S.prog(b); if (a >= p) break; add(a, NONE); if (c < p) add(c, col); }
@@ -298,7 +298,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     const diag = Math.hypot(mapEl.clientWidth, mapEl.clientHeight), world = 512 * 2 ** Math.min(z0, z1);
     const travel = Math.max(Math.hypot(end[0] - c0[0], end[1] - c0[1]), Math.abs(p1 - p0) * S.T) * world / diag;
     const bump = travel > 1.2 ? Math.min(3, Math.log2(travel) + 0.3) : 0;
-    const dur = reduce ? 0 : Math.min(4200, 1000 + 900 * Math.log2(1 + travel)), t0 = performance.now(); lastDur = dur;
+    const dur = reduce || instant ? 0 : Math.min(4200, 1000 + 900 * Math.log2(1 + travel)), t0 = performance.now(); lastDur = dur;
     const frame = now => {
       const t = dur ? Math.min(1, (now - t0) / dur) : 1, e = ease(t);
       curP = p0 + (p1 - p0) * e; const b = paint(curP);
@@ -444,7 +444,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     else { const pts = s.cam.pts || (s.cam.all ? S.all : S.all.slice(s.cam.from, s.cam.to + 1));
       if (pts.length) { const c = map.cameraForBounds(bounds(pts), {padding: wide ? 70 : 36});
         const cam = {center: c.center.toArray ? c.center.toArray() : [c.center.lng, c.center.lat], zoom: Math.min(pts.length > 1 ? 8.6 : 7, c.zoom)};
-        if (track) { animate(p1, cam); moving = lastDur; } else { map.easeTo({...cam, duration: reduce ? 0 : 1200}); moving = reduce ? 0 : 1200; } } }
+        if (track) { animate(p1, cam); moving = lastDur; } else { map.easeTo({...cam, duration: reduce || instant ? 0 : 1200}); moving = reduce || instant ? 0 : 1200; } } }
     // presentation: once the boat has arrived, the slide's photos come up big over everything
     if (mode === "present" && presOpts.zoom !== false && secs[i] && secs[i].querySelector(".board .bi")) spotT = setTimeout(() => openSpot(i), moving + (reduce ? 0 : 350));
     Object.entries(labels).forEach(([p, el]) => el.classList.toggle("on", p === s.port));
@@ -452,7 +452,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     if (mode === "present") { const ov = !!s.overview;
       map.getSource("others").setData(ov ? othersData(S.Vs) : empty); map.setLayoutProperty("plan", "visibility", ov ? "none" : "visible");
       bel.style.visibility = ov ? "hidden" : ""; mapEl.classList.toggle("nolabels", ov); }
-    cnt.textContent = `${i + 1} / ${steps.length}`; prev.disabled = i === 0; next.disabled = i === steps.length - 1;
+    cnt.textContent = `${i + 1} / ${steps.length}`; if (!tocEl.hidden) renderToc(); prev.disabled = i === 0; next.disabled = i === steps.length - 1;
     scheduleAuto();
   };
   // ---- presentation: the slide's photo board, zoomed in over the map and the panel ----
@@ -519,10 +519,29 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     lock = true; clearTimeout(lockT); lockT = setTimeout(() => { lock = false; }, 1500);
     go(i); secs[i].scrollIntoView({behavior: reduce ? "auto" : "smooth", block: "start"}); };
   prev.addEventListener("click", () => jump(-1)); next.addEventListener("click", () => jump(1));
+  // ---- list of slides (click the counter): every sailing with its stops, click to go there ----
+  const tocEl = document.createElement("div"); tocEl.className = "toc"; tocEl.hidden = true; tocEl.setAttribute("role", "dialog"); tocEl.setAttribute("aria-label", "Spis slajdów");
+  document.body.appendChild(tocEl);
+  const goTo = i => { if (!S || !secs[i]) return; lock = true; clearTimeout(lockT); lockT = setTimeout(() => { lock = false; }, 1500);
+    go(i); secs[i].scrollIntoView({behavior: "auto", block: "start"}); };
+  const renderToc = () => { if (!S) return;
+    const rows = secs.map((sec, i) => { const k = steps[i].key || "", h = sec.querySelector("h1,h2"), t = h ? h.textContent.trim() : "", kk = sec.querySelector(".kick");
+      const kind = k.startsWith("leg:") ? "t-leg" : k.startsWith("hop:") || k.startsWith("boats:") ? "t-sub" : "t-top";
+      const label = k.startsWith("leg:") ? (kk ? kk.textContent.split("·").slice(0, 2).join("·").trim() + " — " : "") + t
+        : k.startsWith("boats:") ? "Jachty i załogi" : k === "log" ? "Dziennik: " + t : t || (kk ? kk.textContent : "Slajd " + (i + 1));
+      return `<li class="${kind}${i === cur ? " on" : ""}"><button type="button" data-i="${i}"${i === cur ? ' aria-current="true"' : ""}><span class="n">${i + 1}</span>${esc(label)}</button></li>`; }).join("");
+    tocEl.innerHTML = `<div class="toc-h"><b>Spis slajdów</b><button type="button" class="btn ghost sm" data-x>Zamknij</button></div><ol>${rows}</ol>`;
+    const on = tocEl.querySelector("li.on"); if (on) on.scrollIntoView({block: "center"}); };
+  const openToc = () => { renderToc(); tocEl.hidden = false; const b = tocEl.querySelector("li.on button") || tocEl.querySelector("button"); if (b) b.focus({preventScroll: true}); };
+  const closeToc = () => { if (tocEl.hidden) return; tocEl.hidden = true; cnt.focus({preventScroll: true}); };
+  cnt.addEventListener("click", () => tocEl.hidden ? openToc() : closeToc());
+  tocEl.addEventListener("click", e => { if (e.target.closest("[data-x]")) return closeToc(); const b = e.target.closest("[data-i]"); if (b) { goTo(+b.dataset.i); renderToc(); } });
+  addEventListener("keydown", e => { if (e.key === "Escape" && !tocEl.hidden) closeToc(); });
+  addEventListener("click", e => { if (!tocEl.hidden && !e.target.closest(".toc,#cnt")) closeToc(); });
   // discrete scrolling inside a voyage or a presentation: the slightest wheel or swipe goes to the next/previous slide,
   // never stopping between two. One gesture (a trackpad flick keeps sending events for a while) moves one slide.
   // A slide taller than the screen is first scrolled to its end, then the next gesture moves on.
-  const freeScroll = t => t && t.closest && t.closest(".dlg,.drawer,.bed,.ped,#lb,.modal,[role=dialog],textarea,select,.maplibregl-ctrl");
+  const freeScroll = t => t && t.closest && t.closest(".toc,.dlg,.drawer,.bed,.ped,#lb,.modal,[role=dialog],textarea,select,.maplibregl-ctrl");
   let gestT = 0, gestBusy = false, gestAt = 0;
   const endGesture = () => { clearTimeout(gestT); gestT = setTimeout(() => { if (performance.now() - gestAt > 650) gestBusy = false; else endGesture(); }, 180); };
   const overflowLeft = d => { const sec = secs[cur]; if (!sec) return 0; const r = sec.getBoundingClientRect();
@@ -541,7 +560,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     if (Math.abs(dy) > 24) { touchY = null; if (!gestBusy) { gestBusy = true; gestAt = performance.now(); endGesture(); jump(d); } } }, {passive: false});
   addEventListener("touchend", () => { touchY = null; }, {passive: true});
   addEventListener("keydown", e => {
-    if (lb.classList.contains("open") || !S || !$("#presdlg").hidden || e.target.closest("input,textarea,select")) return;
+    if (lb.classList.contains("open") || !S || !$("#presdlg").hidden || e.target.closest("input,textarea,select,.toc")) return;
     if (e.key === " " && e.target.closest("button")) return;
     if (["ArrowDown", "ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); jump(1); }
     if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); jump(-1); }
@@ -552,7 +571,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   const navMode = m => { [cnt, prev, next].forEach(el => el.hidden = m !== "story"); homebtn.hidden = m === "home";
     const pres = m === "story" && mode === "present"; $("#fsbtn").hidden = !pres; $("#cleanbtn").hidden = !pres;
     if (!pres) { document.body.classList.remove("clean", "peek"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } };
-  const stopStory = () => { closeSpot(); clearTimeout(autoT); autoPaused = false; autobtn.hidden = true; if (typeof endPick === "function" && picking) endPick(); draftMarkers.forEach(m => m.remove()); draftMarkers = []; S = null; if (io) io.disconnect(); cancelAnimationFrame(anim); boat.remove(); cur = -1;
+  const stopStory = () => { closeSpot(); tocEl.hidden = true; clearTimeout(autoT); autoPaused = false; autobtn.hidden = true; if (typeof endPick === "function" && picking) endPick(); draftMarkers.forEach(m => m.remove()); draftMarkers = []; S = null; if (io) io.disconnect(); cancelAnimationFrame(anim); boat.remove(); cur = -1;
     map.getSource("wake").setData(empty); map.getSource("plan").setData(empty); map.getSource("fleet").setData(empty); };
   const card = (v, i) => `<div class="vcard" data-i="${i}">
     <button type="button" class="vopen"><img src="${coverOf(v, VOY.indexOf(v))}" alt="">
@@ -591,7 +610,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
       c.addEventListener("mouseenter", () => setOthers(g.Vs, V)); c.addEventListener("mouseleave", () => setOthers(g.Vs)); });
     scrollTo(0, 0);
   };
-  const showStory = (Vs, present) => {
+  const showStory = (Vs, present, startAt = 0) => {
     mode = present ? "present" : "archive"; stopStory(); curP = 0; navMode("story"); mapEl.classList.remove("nolabels"); bel.style.visibility = "";
     map.setLayoutProperty("plan", "visibility", "visible");
     const g = seriesList().find(x => x.key === seriesOf(Vs[0]));
@@ -605,7 +624,10 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     if (pendingSlide) { const key = pendingSlide; pendingSlide = null; requestAnimationFrame(() => { const i = secs.findIndex(x => x.dataset.key === key);
       if (i >= 0) { go(i); secs[i].scrollIntoView({block: "start"}); secs[i].classList.add("flash"); setTimeout(() => secs[i] && secs[i].classList.remove("flash"), 2600); } }); }
     io = new IntersectionObserver(es => { if (lock) return; es.forEach(e => { if (e.isIntersecting) go(secs.indexOf(e.target)); }); }, {rootMargin: "-58% 0px -40% 0px"});
-    secs.forEach(s => io.observe(s)); go(0);
+    secs.forEach(s => io.observe(s));
+    if (startAt > 0 && secs[startAt]) { lock = true; clearTimeout(lockT); lockT = setTimeout(() => { lock = false; }, 400);
+      secs[startAt].scrollIntoView({block: "start"}); instant = true; try { go(startAt); } finally { instant = false; } }
+    else go(0);
   };
   homebtn.addEventListener("click", () => { location.hash = homebtn.dataset.to || ""; });
   // the visible back button: an arrow in the top-left corner that mirrors the (hidden) text button
@@ -1526,7 +1548,7 @@ KYVELI	49	209,4	7"></textarea>
   const rerender = (keep = true) => {
     if (mode === "archive" || mode === "present") { const ids = S ? S.Vs.map(v => v.id) : [], at = cur;
       const Vs = ids.map(id => VOY.find(v => v.id === id)).filter(Boolean); if (!Vs.length) return routeTo();
-      showStory(Vs, mode === "present"); if (keep && at > 0 && secs[at]) { secs[at].scrollIntoView({block: "start"}); cur = -1; go(Math.min(at, steps.length - 1)); } }
+      showStory(Vs, mode === "present", keep && at > 0 ? at : 0); }
     else routeTo();
   };
 

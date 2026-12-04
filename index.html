@@ -51,7 +51,17 @@ td:not(:first-child),th:not(:first-child){text-align:right;white-space:nowrap;pa
 .nav .ms{width:auto;border-radius:24px;padding:0 16px;font:500 14px Barlow,sans-serif}
 .nav button:disabled{opacity:.35;cursor:default}
 .nav button:focus-visible{outline:2px solid var(--pin);outline-offset:2px}
-#cnt{font:700 15px "Barlow Condensed",sans-serif;background:#0d1a25;color:#fff;padding:6px 10px;border-radius:14px;white-space:nowrap}
+.nav #cnt{width:auto;height:auto;font:700 15px "Barlow Condensed",sans-serif;background:#0d1a25;color:#fff;padding:6px 10px;border-radius:14px;white-space:nowrap;border:1px solid var(--line);cursor:pointer;box-shadow:none}
+#cnt:hover{border-color:var(--wake)}#cnt::after{content:" ▾";opacity:.7}
+.toc{position:fixed;z-index:6;right:16px;bottom:96px;width:min(380px,calc(100vw - 32px));max-height:min(70vh,640px);display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.5)}
+.toc-h{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--line)}
+.toc ol{list-style:none;margin:0;padding:6px;overflow:auto}
+.toc li button{all:unset;box-sizing:border-box;display:flex;gap:10px;align-items:baseline;width:100%;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:15px;color:var(--ink)}
+.toc li button:hover,.toc li button:focus-visible{background:rgba(255,255,255,.07)}
+.toc li .n{font:600 12px "Barlow Condensed",sans-serif;color:var(--mute);min-width:24px;text-align:right}
+.toc li.t-leg button{font-weight:700;margin-top:6px}
+.toc li.t-sub button{padding-left:28px;color:var(--mute)}
+.toc li.on button{background:rgba(240,90,70,.18);color:#fff}
 .seaname{font:italic 500 14px/1 Barlow,sans-serif;letter-spacing:.06em;pointer-events:none;opacity:.7}
 [data-map=chart] .seaname{color:#3f6b82}[data-map=night] .seaname{color:#8fb3c7}
 [data-map=chart] .lbl{color:#1b2630;text-shadow:0 0 3px #fff,0 0 6px #fff,0 0 8px #fff}
@@ -351,7 +361,7 @@ body.pedit .lbl{display:none}
 <button type="button" id="m-edit" hidden>Tryb edycji<small>przyciski „Edytuj” na każdym slajdzie</small></button>
 <button type="button" id="m-logout" hidden>Wyloguj</button></nav></div>
 <div id="modal" class="dlg" hidden role="dialog" aria-modal="true"><div class="dlg-in wide" id="m-body"></div></div>
-<nav class="nav" aria-label="Nawigacja"><button type="button" id="autobtn" class="ms hb pres" hidden title="Skrót: P"></button><button type="button" id="fsbtn" class="ms hb pres" hidden>⛶ Pełny ekran</button><button type="button" id="cleanbtn" class="ms hb pres" hidden title="Skrót: H">Ukryj przyciski</button><button type="button" id="homebtn" class="ms hb" hidden>Wszystkie wyprawy</button><span id="cnt" aria-live="polite" hidden></span><button type="button" id="prev" aria-label="Poprzedni przystanek" hidden>↑</button><button type="button" id="next" aria-label="Następny przystanek" hidden>↓</button></nav>
+<nav class="nav" aria-label="Nawigacja"><button type="button" id="autobtn" class="ms hb pres" hidden title="Skrót: P"></button><button type="button" id="fsbtn" class="ms hb pres" hidden>⛶ Pełny ekran</button><button type="button" id="cleanbtn" class="ms hb pres" hidden title="Skrót: H">Ukryj przyciski</button><button type="button" id="homebtn" class="ms hb" hidden>Wszystkie wyprawy</button><button type="button" id="cnt" aria-live="polite" title="Spis slajdów — przejdź do wybranego" hidden></button><button type="button" id="prev" aria-label="Poprzedni przystanek" hidden>↑</button><button type="button" id="next" aria-label="Następny przystanek" hidden>↓</button></nav>
 <div id="pickhint" hidden role="status"><span>Kliknij na mapie miejsce: <b></b></span><button type="button" class="btn ghost sm">Anuluj</button></div>
 <div id="presdlg" class="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="pd-t"><div class="dlg-in">
 <h2 id="pd-t">Prezentacja</h2><p class="hint2" id="pd-lead"></p>

@@ -211,7 +211,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   $("#map").appendChild(zoomHint);
   let hintT = null;
   $("#map").addEventListener("wheel", e => {
-    if (!(e.ctrlKey || e.metaKey)) { zoomHint.hidden = false; clearTimeout(hintT); hintT = setTimeout(() => { zoomHint.hidden = true; }, 1400); return; }
+    if (!(e.ctrlKey || e.metaKey)) { if (S) return; zoomHint.hidden = false; clearTimeout(hintT); hintT = setTimeout(() => { zoomHint.hidden = true; }, 1400); return; }
     e.preventDefault(); zoomHint.hidden = true;
     const r = map.getCanvas().getBoundingClientRect(), at = map.unproject([e.clientX - r.left, e.clientY - r.top]);
     const dz = -e.deltaY * (e.deltaMode === 1 ? 0.05 : e.deltaMode === 2 ? 1 : 0.004);
@@ -519,6 +519,27 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     lock = true; clearTimeout(lockT); lockT = setTimeout(() => { lock = false; }, 1500);
     go(i); secs[i].scrollIntoView({behavior: reduce ? "auto" : "smooth", block: "start"}); };
   prev.addEventListener("click", () => jump(-1)); next.addEventListener("click", () => jump(1));
+  // discrete scrolling inside a voyage or a presentation: the slightest wheel or swipe goes to the next/previous slide,
+  // never stopping between two. One gesture (a trackpad flick keeps sending events for a while) moves one slide.
+  // A slide taller than the screen is first scrolled to its end, then the next gesture moves on.
+  const freeScroll = t => t && t.closest && t.closest(".dlg,.drawer,.bed,.ped,#lb,.modal,[role=dialog],textarea,select,.maplibregl-ctrl");
+  let gestT = 0, gestBusy = false, gestAt = 0;
+  const endGesture = () => { clearTimeout(gestT); gestT = setTimeout(() => { if (performance.now() - gestAt > 650) gestBusy = false; else endGesture(); }, 180); };
+  const overflowLeft = d => { const sec = secs[cur]; if (!sec) return 0; const r = sec.getBoundingClientRect();
+    return d > 0 ? r.bottom - innerHeight : -r.top; };
+  const step1 = (d, e) => {
+    if (overflowLeft(d) > 4 && !gestBusy) return false;            // let the browser scroll through a long slide
+    if (e) e.preventDefault();
+    if (gestBusy) { endGesture(); return true; }
+    gestBusy = true; gestAt = performance.now(); endGesture(); jump(d); return true; };
+  addEventListener("wheel", e => { if (!S || e.ctrlKey || e.metaKey || freeScroll(e.target) || Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+    if (!e.deltaY) return; step1(e.deltaY > 0 ? 1 : -1, e); }, {passive: false});
+  let touchY = null;
+  addEventListener("touchstart", e => { touchY = S && e.touches.length === 1 && !freeScroll(e.target) && !e.target.closest("#map") ? e.touches[0].clientY : null; }, {passive: true});
+  addEventListener("touchmove", e => { if (touchY == null) return; const dy = touchY - e.touches[0].clientY, d = dy > 0 ? 1 : -1;
+    if (overflowLeft(d) > 4) return; e.preventDefault();
+    if (Math.abs(dy) > 24) { touchY = null; if (!gestBusy) { gestBusy = true; gestAt = performance.now(); endGesture(); jump(d); } } }, {passive: false});
+  addEventListener("touchend", () => { touchY = null; }, {passive: true});
   addEventListener("keydown", e => {
     if (lb.classList.contains("open") || !S || !$("#presdlg").hidden || e.target.closest("input,textarea,select")) return;
     if (e.key === " " && e.target.closest("button")) return;

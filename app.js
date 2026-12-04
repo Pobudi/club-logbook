@@ -777,6 +777,7 @@ KYVELI	49	209,4	7"></textarea>
       <h2 class="sec">Zdjęcia od uczestników</h2>
       <p class="hint2">${SELF ? "Każdy odwiedzający" : "Każdy z dostępem „Współtwórca”"} może dodać zdjęcia przy slajdzie. Tu są te, których jeszcze nie wybrano ani nie odrzucono. Zdjęcia na slajdach układa się przyciskiem „Układaj zdjęcia” na danym slajdzie.</p>
       <div id="a-q"></div>
+      <p class="row"><label class="btn ghost sm filebtn">Wczytaj paczkę zdjęć (.json)<input type="file" accept=".json,application/json" hidden id="a-pack"></label><span class="hint2" id="a-pack-s" role="status"></span></p>
       <h2 class="sec">Kosz</h2>
       <p class="hint2">Zdjęcia usunięte ze slajdów (przez administratorów albo odwiedzających w trybie otwartym) i odrzucone zgłoszenia. Można je przywrócić${SELF ? " albo usunąć na zawsze" : ""}.</p>
       <div id="a-bin"></div>
@@ -831,6 +832,8 @@ KYVELI	49	209,4	7"></textarea>
         catch (e) { st.textContent = "Przeglądarka nie pozwoliła skopiować — spróbuj ponownie."; } }); }
     setOthers(VOY); setPorts([], []);
     $("#af").addEventListener("submit", e => { e.preventDefault(); preview(); });
+    const pk = $("#a-pack"); if (pk) pk.addEventListener("change", async () => { const f = pk.files[0]; pk.value = ""; if (!f) return; const out = $("#a-pack-s");
+      try { await importPack(f, t => { out.textContent = t; }); } catch (e) { out.textContent = e.status === 507 ? "Na serwerze skończyło się miejsce — przerwano." : "Nie udało się wczytać paczki — spróbuj ponownie (już wysłane zdjęcia się nie zdublują)."; } });
     renderList(); renderQueue(); renderBin(); renderAccounts(); renderNews(); scrollTo(0, 0);
   };
   const openSlide = (vid, key) => { location.hash = vid;
@@ -844,6 +847,33 @@ KYVELI	49	209,4	7"></textarea>
     el.querySelectorAll("[data-os]").forEach(b => b.addEventListener("click", () => { const [vid, key] = b.dataset.os.split("|"); openSlide(vid, key); }));
     el.querySelectorAll("[data-qr]").forEach(b => b.addEventListener("click", async () => { REJECTED = [...REJECTED, b.dataset.qr]; try { await db.doc("review/state").set({rejected: REJECTED}); } catch (e) {} renderQueue(); }));
   };
+  // ---- photo pack: one .json file with photos and where they go (made e.g. from a WhatsApp export); every photo
+  // is uploaded and laid out on its slide's board, after the photos already there ----
+  const b64toBlob = (b64, type) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], {type}); };
+  const importPack = async (file, st) => {
+    let P; try { P = JSON.parse(await file.text()); } catch (e) { st("To nie jest paczka zdjęć (plik JSON)."); return; }
+    if (!P || P.kind !== "akz-photos" || !Array.isArray(P.items)) { st("To nie jest paczka zdjęć."); return; }
+    const V = VOY.find(v => v.id === P.v); if (!V) { st("Nie ma wyprawy „" + P.v + "”."); return; }
+    const keys = new Set(slideKeys(V)), bad = P.items.filter(x => !keys.has(x.key)); if (bad.length) { st("Nieznane slajdy w paczce: " + [...new Set(bad.map(x => x.key))].join(", ")); return; }
+    const byKey = {}; P.items.forEach(x => (byKey[x.key] = byKey[x.key] || []).push(x));
+    let done = 0;
+    for (const [key, list] of Object.entries(byKey)) {
+      const id = boardId(V, key), cur = boardOf(V, key), items = cur ? cur.items.map(x => ({...x})) : [], have = new Set(items.map(x => x.id));
+      // the new photos in a grid below/over the existing ones: cols × rows cells, each photo fitted in its cell
+      const n = list.length, cols = n <= 1 ? 1 : n <= 4 ? 2 : 3, rows = Math.ceil(n / cols), A = 1.25, g = 0.02, cw = (1 - g * (cols - 1)) / cols, ch = (1 - g * (rows - 1)) / rows;
+      let z = Math.max(0, ...items.map(x => x.z || 0));
+      for (let k = 0; k < n; k++) { const x = list[k];
+        st(`Wysyłam ${done + 1} z ${P.items.length} (${keyLabel(V, key)})…`);
+        // loading the same pack again (e.g. after an error) does not add photos that are already there
+        if (x.sha && items.some(y => y.pk === String(x.sha).slice(0, 16))) { done++; continue; }
+        const r = await assets.upload(b64toBlob(x.data, x.type || "image/jpeg")); done++;
+        if (have.has(r.id)) continue; have.add(r.id);
+        const ar = x.ar || 0.75; let w = cw, h = w * ar / A; if (h > ch) { h = ch; w = h * A / ar; }
+        const cx = (k % cols) * (cw + g), cy = Math.floor(k / cols) * (ch + g);
+        items.push(fitItem({id: r.id, t: new Date().toISOString(), x: cx + (cw - w) / 2, y: cy + (ch - h) / 2, w, h, ar: +ar.toFixed(4), z: ++z, ...(x.author ? {author: x.author} : {}), ...(x.sha ? {pk: String(x.sha).slice(0, 16)} : {}), by: uid || undefined})); }
+      await db.doc("canvas/" + id).set({v: 2, h: 1, items, updated: new Date().toISOString(), by: uid || null}); CANVAS[id] = {v: 2, h: 1, items}; }
+    st(`Gotowe: ${done} ${plural(done, "zdjęcie", "zdjęcia", "zdjęć")} na ${Object.keys(byKey).length} ${plural(Object.keys(byKey).length, "slajdzie", "slajdach", "slajdach")} wyprawy ${vt(V)}.`);
+    renderNews(); };
   // ---- the bin: photos taken off slides, and rejected submissions ----
   const fmtWhen = t => t ? new Date(t).toLocaleString("pl", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
   const onSomeBoard = id => Object.values(CANVAS).some(b => (b.items || []).some(it => it.id === id));

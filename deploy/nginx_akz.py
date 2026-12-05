@@ -3,6 +3,8 @@
 
 Looks only at `server { ... }` blocks whose server_name includes the domain, in the
 enabled nginx config files, and points their local proxy_pass lines at 127.0.0.1:PORT.
+In those blocks it also sets client_max_body_size (BODY, default 55m: photos are
+limited to 50 MB by the app, which then answers with a clear error, not nginx's page).
 Other sites (ai4es.xyz) are never touched. Backs up each changed file, runs `nginx -t`,
 and restores the backup if the test fails. Prints what it found either way.
 
@@ -12,6 +14,18 @@ import glob, os, re, shutil, subprocess, sys, time
 
 DOMAIN, PORT = sys.argv[1], sys.argv[2]
 TARGET = f"http://127.0.0.1:{PORT}"
+BODY = sys.argv[3] if len(sys.argv) > 3 else "55m"
+BODYRE = re.compile(r"^(\s*client_max_body_size\s+)([^;]+)(;)", re.M)
+
+
+def set_body(block):
+    """client_max_body_size BODY in a proxying server block: replace existing lines, else add one after `server {`."""
+    if not LOCAL.search(block):
+        return block
+    if BODYRE.search(block):
+        return BODYRE.sub(lambda m: m.group(1) + BODY + m.group(3), block)
+    i = block.index("{") + 1
+    return block[:i] + f"\n    client_max_body_size {BODY};   # set by club-logbook deploy" + block[i:]
 LOCAL = re.compile(r"(proxy_pass\s+)(https?://(?:127\.0\.0\.1|localhost|0\.0\.0\.0|\[::1\])(?::\d+)?)(/?\s*;)")
 
 
@@ -62,7 +76,9 @@ for path in files:
         targets = [m.group(2) for m in LOCAL.finditer(block)]
         listen = re.findall(r"^\s*listen\s+([^;]+);", block, re.M)
         print(f"nginx: {path}: server block for {DOMAIN} (listen {', '.join(listen) or '?'}) -> proxy_pass {', '.join(targets) or 'none'}")
-        fixed = LOCAL.sub(lambda m: m.group(1) + TARGET + m.group(3), block)
+        fixed = set_body(LOCAL.sub(lambda m: m.group(1) + TARGET + m.group(3), block))
+        body = BODYRE.findall(block)
+        print(f"nginx: {path}: client_max_body_size {', '.join(b[1] for b in body) or 'not set (nginx default 1m)'}")
         if fixed != block:
             new.append(text[last:s] + fixed)
             last = e
@@ -74,7 +90,7 @@ for path in files:
         shutil.copy2(path, backup)
         open(path, "w", encoding="utf-8").write("".join(new))
         changed.append((path, backup))
-        print(f"nginx: {path}: proxy_pass set to {TARGET} (backup: {backup})")
+        print(f"nginx: {path}: proxy_pass {TARGET}, client_max_body_size {BODY} (backup: {backup})")
 
 if not found:
     print(f"nginx: no server block with server_name {DOMAIN} in {', '.join(files) or 'no enabled files'}")

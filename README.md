@@ -19,7 +19,7 @@ Updating the site: `docker compose up -d --build`. Never run `docker compose dow
 `-v` deletes the volume with all the data.
 
 Environment: ADMIN_LOGIN / ADMIN_PASSWORD (only used while there is no admin account),
-TRUST_PROXY=1 (behind an HTTPS reverse proxy), MAX_UPLOAD_MB (20), UPLOADS_PER_DAY
+TRUST_PROXY=1 (behind an HTTPS reverse proxy), MAX_UPLOAD_MB (50, per photo; nginx is set to 55m by the deploy), UPLOADS_PER_DAY
 per visitor IP (300), SESSION_HOURS (72).
 
 ## Off-site backup to GitHub

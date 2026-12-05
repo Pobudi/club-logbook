@@ -9,7 +9,7 @@ const PORT = +process.env.PORT || 8080;
 const DATA = process.env.DATA_DIR || "/data";
 const PUB = process.env.PUBLIC_DIR || path.join(__dirname, "public");
 const TRUST_PROXY = process.env.TRUST_PROXY === "1";
-const MAX_UPLOAD = (+process.env.MAX_UPLOAD_MB || 20) * 1048576;
+const MAX_UPLOAD = (+process.env.MAX_UPLOAD_MB || 50) * 1048576;   // per photo; nginx in front allows a little more (deploy/nginx_akz.py)
 const UPLOADS_PER_DAY = +process.env.UPLOADS_PER_DAY || 300;      // per IP, for non-admins
 const SESSION_H = +process.env.SESSION_HOURS || 72;
 const MIN_FREE = (+process.env.MIN_FREE_MB || 500) * 1048576;     // writes are refused below this much free disk
@@ -270,6 +270,7 @@ const server = http.createServer(async (req, res) => {
 
     if (P === "/api/assets" && M === "POST") {
       if (!c.admin && limited("up:" + c.ip, UPLOADS_PER_DAY, 86400e3)) return send(res, 429, {error: "too_many"});
+      if (+req.headers["content-length"] > MAX_UPLOAD) { res.setHeader("Connection", "close"); return send(res, 413, {error: "too_large", maxMB: MAX_UPLOAD / 1048576}); }
       if (!roomFor(+req.headers["content-length"] || MAX_UPLOAD)) throw DISK_FULL;
       const buf = await readBody(req, MAX_UPLOAD), type = imageType(buf); if (!type) return send(res, 415, {error: "not_an_image"});
       if (!roomFor(buf.length)) throw DISK_FULL;

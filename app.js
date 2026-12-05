@@ -866,6 +866,7 @@ KYVELI	49	209,4	7"></textarea>
         st(`Wysyłam ${done + 1} z ${P.items.length} (${keyLabel(V, key)})…`);
         // loading the same pack again (e.g. after an error) does not add photos that are already there
         if (x.sha && items.some(y => y.pk === String(x.sha).slice(0, 16))) { done++; continue; }
+        if (String(x.data || "").length * 0.75 > 50 * 1048576) { done++; continue; }   // over the 50 MB per photo limit
         const r = await assets.upload(b64toBlob(x.data, x.type || "image/jpeg")); done++;
         if (have.has(r.id)) continue; have.add(r.id);
         const ar = x.ar || 0.75; let w = cw, h = w * ar / A; if (h > ch) { h = ch; w = h * A / ar; }
@@ -1230,6 +1231,8 @@ KYVELI	49	209,4	7"></textarea>
   const usedPhotos = V => new Set([...Object.values(V.slides || {}).flatMap(s => s.photos || []),
     ...Object.entries(CANVAS).filter(([k]) => k.startsWith(V.id + "__")).flatMap(([, b]) => (b.items || []).map(it => it.id))]);
   const pendingFor = (V, key) => { const used = usedPhotos(V); return SUBS.filter(s => s.v === V.id && (!key || s.key === key) && !REJECTED.includes(s.id) && !used.has(s.id) && !BIN.some(b => b.id === s.id)); };
+  const MAX_MB = 50, tooBig = f => f.size > MAX_MB * 1048576;
+  const bigNote = fs => fs.length ? `${plural(fs.length, "Pominięto plik większy", "Pominięto pliki większe", "Pominięto pliki większe")} niż ${MAX_MB} MB: ${fs.map(f => f.name).join(", ")}. ` : "";
   const shrink = async file => {
     let bmp; try { bmp = await createImageBitmap(file); } catch (e) { return file; } const s = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
     const c = document.createElement("canvas"); c.width = Math.round(bmp.width * s); c.height = Math.round(bmp.height * s);
@@ -1240,7 +1243,7 @@ KYVELI	49	209,4	7"></textarea>
     const can = !!(db && assets && uid);
     openModal(`<h2>Dodaj zdjęcia</h2><p class="hint2">${esc(vt(V))} · ${esc(label)}</p>
       ${can ? `<form id="uf" class="form one" novalidate>
-        <label>Zdjęcia<input id="uf-f" type="file" accept="image/*" multiple required></label>
+        <label>Zdjęcia <small>(najwyżej 50 MB każde)</small><input id="uf-f" type="file" accept="image/*" multiple required></label>
         <label>Opis <span class="opt">(opcjonalnie — co jest na zdjęciu)</span><input id="uf-c" maxlength="200"></label>
         <label>Autor zdjęć <span class="opt">(opcjonalnie — imię i nazwisko pojawi się pod zdjęciem)</span><input id="uf-a" maxlength="80" autocomplete="name"></label>
         <p class="hint2">Zdjęcia trafią do administratorów, którzy wybiorą, co pokazać na stronie.</p>
@@ -1251,13 +1254,14 @@ KYVELI	49	209,4	7"></textarea>
     if (!can) return;
     $("#uf").addEventListener("submit", async e => { e.preventDefault();
       const author = $("#uf-a").value.trim();
-      const files = [...$("#uf-f").files], st = $("#uf-s"); if (!files.length) { st.textContent = "Wybierz co najmniej jedno zdjęcie."; return; }
+      const all = [...$("#uf-f").files], st = $("#uf-s"); if (!all.length) { st.textContent = "Wybierz co najmniej jedno zdjęcie."; return; }
+      const big = all.filter(tooBig), files = all.filter(f => !tooBig(f)); if (!files.length) { st.textContent = bigNote(big); return; }
       const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#uf-bar").hidden = false;
       const items = [];
-      for (let i = 0; i < files.length; i++) { st.textContent = `Wysyłam ${i + 1} z ${files.length}…`; $("#uf-bar i").style.width = (100 * i / files.length) + "%";
+      for (let i = 0; i < files.length; i++) { st.textContent = bigNote(big) + `Wysyłam ${i + 1} z ${files.length}…`; $("#uf-bar i").style.width = (100 * i / files.length) + "%";
         try { const r = await assets.upload(await shrink(files[i])); items.push({id: r.id, v: V.id, key, label, caption: $("#uf-c").value.trim(), author, ts: new Date().toISOString()}); }
         catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane. Daj znać administratorowi."
-          : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + files[i].name : "Nie udało się wysłać: " + files[i].name; } }
+          : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + files[i].name : err.status === 413 ? `Plik większy niż ${MAX_MB} MB: ` + files[i].name : "Nie udało się wysłać: " + files[i].name; } }
       $("#uf-bar i").style.width = "100%";
       if (items.length) { try { const ref = db.doc("submissions/" + uid); const cur0 = await ref.get();
           const prevItems = cur0.exists ? (cur0.data().items || []) : [];
@@ -1535,17 +1539,18 @@ KYVELI	49	209,4	7"></textarea>
     document.addEventListener("keydown", keys);
     // add photos: they land in a cascade where the board is currently scrolled to
     el.querySelector("#bed-f").addEventListener("change", async e => {
-      const files = [...e.target.files], author = el.querySelector("#bed-a").value.trim(); e.target.value = "";
+      const all = [...e.target.files], author = el.querySelector("#bed-a").value.trim(); e.target.value = "";
+      const big = all.filter(tooBig), files = all.filter(f => !tooBig(f)); if (big.length) st.textContent = bigNote(big);
       let k = 0;
       for (const f of files) {
-        st.textContent = `Wysyłam ${k + 1} z ${files.length}…`;
+        st.textContent = bigNote(big) + `Wysyłam ${k + 1} z ${files.length}…`;
         try {
           const blob = await shrink(f); const bmp = await createImageBitmap(blob).catch(() => null);
           const ar = bmp ? bmp.height / bmp.width : 0.75; const r = await assets.upload(blob);
           const it = {id: r.id, t: new Date().toISOString(), x: 0.04 + (k % 6) * 0.08, y: 0.04 + (k % 6) * 0.06, ...boxFor(ar), ar: +ar.toFixed(4),
             z: Math.max(0, ...B.items.map(x => x.z || 0)) + 1, author: author || undefined, by: uid || undefined};
           if (!item(it.id)) B.items.push(fitItem(it)); removed.delete(it.id); sel = it.id; k++; draw();
-        } catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane." : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + f.name : "Nie udało się wysłać: " + f.name; }
+        } catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane." : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + f.name : err.status === 413 ? `Plik większy niż ${MAX_MB} MB: ` + f.name : "Nie udało się wysłać: " + f.name; }
       }
       if (k) save();
     });

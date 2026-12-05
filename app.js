@@ -870,7 +870,9 @@ KYVELI	49	209,4	7"></textarea>
         if (have.has(r.id)) continue; have.add(r.id);
         const ar = x.ar || 0.75; let w = cw, h = w * ar / A; if (h > ch) { h = ch; w = h * A / ar; }
         const cx = (k % cols) * (cw + g), cy = Math.floor(k / cols) * (ch + g);
-        items.push(fitItem({id: r.id, t: new Date().toISOString(), x: cx + (cw - w) / 2, y: cy + (ch - h) / 2, w, h, ar: +ar.toFixed(4), z: ++z, ...(x.author ? {author: x.author} : {}), ...(x.sha ? {pk: String(x.sha).slice(0, 16)} : {}), by: uid || undefined})); }
+        // a pack may carry its own layout (fractions of the board); otherwise a simple grid
+        const L = ["x", "y", "w", "h"].every(q => typeof x[q] === "number" && isFinite(x[q])) ? {x: x.x, y: x.y, w: x.w, h: x.h} : {x: cx + (cw - w) / 2, y: cy + (ch - h) / 2, w, h};
+        items.push(fitItem({id: r.id, t: new Date().toISOString(), ...L, ar: +ar.toFixed(4), z: ++z, ...(x.author ? {author: x.author} : {}), ...(x.sha ? {pk: String(x.sha).slice(0, 16)} : {}), by: uid || undefined})); }
       await db.doc("canvas/" + id).set({v: 2, h: 1, items, updated: new Date().toISOString(), by: uid || null}); CANVAS[id] = {v: 2, h: 1, items}; }
     st(`Gotowe: ${done} ${plural(done, "zdjęcie", "zdjęcia", "zdjęć")} na ${Object.keys(byKey).length} ${plural(Object.keys(byKey).length, "slajdzie", "slajdach", "slajdach")} wyprawy ${vt(V)}.`);
     renderNews(); };

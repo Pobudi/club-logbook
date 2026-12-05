@@ -53,6 +53,12 @@ main() {
     return 1
   fi
   echo "== healthy"
+  echo "== page load times (inside the VM):"
+  for u in / /app.js /voyages.js /api/me "/api/col?path=canvas"; do
+    curl -s -o /dev/null -w "   %{http_code} %{size_download}B %{time_total}s  $u\n" --max-time 30 "localhost:8090$u" || echo "   FAILED $u"; done
+  echo "== container:"; sudo docker stats --no-stream --format '   cpu {{.CPUPerc}}  mem {{.MemUsage}}' $(sudo docker compose ps -q) 2>/dev/null || true
+  sudo docker compose exec -T akz sh -c 'du -sh /data /data/blobs /data/db.json 2>/dev/null; ls /data/blobs | wc -l' 2>/dev/null | sed 's/^/   /' || true
+  echo "== last server log lines:"; sudo docker compose logs --tail 60 --timestamps 2>&1 | sed 's/^/   /'
   echo "== disk:"; df -h / | tail -1
   sudo docker system df 2>/dev/null | sed 's/^/   /'
   local vol; vol=$(sudo docker volume inspect -f '{{.Mountpoint}}' "$(basename "$PWD")_akz-data" 2>/dev/null || true)

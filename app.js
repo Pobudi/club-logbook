@@ -569,7 +569,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
 
   // ---- views ----
   let picked = new Set();
-  const navMode = m => { [cnt, prev, next].forEach(el => el.hidden = m !== "story"); homebtn.hidden = m === "home";
+  const navMode = m => { [cnt, prev, next].forEach(el => el.hidden = m !== "story"); homebtn.hidden = m === "landing"; setNoMap(m === "landing" || m === "events");
     const pres = m === "story" && mode === "present"; $("#fsbtn").hidden = !pres; $("#cleanbtn").hidden = !pres;
     if (!pres) { document.body.classList.remove("clean", "peek"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } };
   const stopStory = () => { closeSpot(); tocEl.hidden = true; clearTimeout(autoT); autoPaused = false; autobtn.hidden = true; if (typeof endPick === "function" && picking) endPick(); draftMarkers.forEach(m => m.remove()); draftMarkers = []; S = null; if (io) io.disconnect(); cancelAnimationFrame(anim); boat.remove(); cur = -1;
@@ -579,10 +579,9 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     <span class="in"><span class="kick">${[dates(v), nRejs(v.legs.length), nJacht(v.boatTot.length)].filter(Boolean).join(" · ")}</span><h2>${esc(vt(v))}</h2>${v.sub ? `<p>${esc(v.sub)}</p>` : ""}${stats(fmt(v.totNm), fmt(v.totH))}</span></button></div>`;
   const totals = Vs => ({nm: Vs.reduce((a, v) => a + v.totNm, 0), h: Vs.reduce((a, v) => a + v.totH, 0), legs: Vs.reduce((a, v) => a + v.legs.length, 0), boats: new Set(Vs.flatMap(v => v.boatTot.map(b => b.name))).size});
   const showHome = () => {
-    mode = "home"; stopStory(); navMode("home");
+    mode = "home"; stopStory(); navMode("home"); homebtn.textContent = "← Strona główna"; homebtn.dataset.to = "";
     const t = totals(VOY), groups = seriesList();
-    stepsEl.innerHTML = `<section class="step home"><div class="kick">${esc(TEXTS.kick || "Dziennik klubowy")}</div><h1>${esc(TEXTS.title || "AKŻ AGH")}</h1>${TEXTS.intro ? `<p class="sub">${esc(TEXTS.intro)}</p>` : ""}
-      ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-te="">Edytuj teksty</button></div>` : ""}
+    stepsEl.innerHTML = `<section class="step home"><div class="kick">${esc(TEXTS.title || "AKŻ AGH")}</div><h1>Rejsy morskie</h1>
       ${stats(fmt(t.nm), fmt(t.h), `<div>${t.legs}<small>${plural(t.legs, "rejs", "rejsy", "rejsów")}</small></div><div>${t.boats}<small>${plural(t.boats, "jacht", "jachty", "jachtów")}</small></div>`)}
       ${db ? "" : `<p class="hint2" id="dbnote">${SELF ? "Wczytuję wyprawy z serwera…" : "Pokazano wyprawy zapisane na stronie. Zaloguj się do Claude, aby zobaczyć też te dodane przez administratorów."}</p>`}
       <div class="series">${groups.map(g => g.Vs.length ? `<button type="button" class="stile" data-s="${g.key}"><img src="${coverOf(g.Vs[0], VOY.indexOf(g.Vs[0]))}" alt="">
@@ -597,7 +596,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     scrollTo(0, 0);
   };
   const showSeries = g => {
-    mode = "series"; stopStory(); navMode("series"); homebtn.textContent = "← Wszystkie edycje"; homebtn.dataset.to = "";
+    mode = "series"; stopStory(); navMode("series"); homebtn.textContent = "← Rejsy morskie"; homebtn.dataset.to = "rejsy";
     const t = totals(g.Vs);
     const sd = (TEXTS.series || {})[g.key] || {};
     stepsEl.innerHTML = `<section class="step home"><div class="kick">${esc(TEXTS.title || "AKŻ AGH")} · edycje</div><h1>${esc(g.name)}</h1>${gFull(g) ? `<p class="sub">${esc(gFull(g))}</p>` : ""}${sd.desc ? `<p class="desc">${esc(sd.desc)}</p>` : ""}
@@ -615,7 +614,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     mode = present ? "present" : "archive"; stopStory(); curP = 0; navMode("story"); mapEl.classList.remove("nolabels"); bel.style.visibility = "";
     map.setLayoutProperty("plan", "visibility", "visible");
     const g = seriesList().find(x => x.key === seriesOf(Vs[0]));
-    homebtn.textContent = present ? "Zakończ prezentację" : "← " + (g ? g.name : "Wszystkie edycje"); homebtn.dataset.to = present || !g ? "" : "edycja-" + g.key;
+    homebtn.textContent = present ? "Zakończ prezentację" : "← " + (g ? g.name : "Rejsy morskie"); homebtn.dataset.to = present || !g ? "rejsy" : "edycja-" + g.key;
     S = flatten(Vs); steps = build(S);
     stepsEl.innerHTML = steps.map(s => s.html).join(""); secs = [...stepsEl.querySelectorAll(".step")]; secs.forEach((el, i) => { if (steps[i].key) el.dataset.key = steps[i].key; });
     map.getSource("wake").setData(S.all.length > 1 ? {type: "Feature", geometry: {type: "LineString", coordinates: S.all}} : empty);
@@ -708,19 +707,23 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
 
   const routeTo = () => {
     const h = decodeURIComponent(location.hash.slice(1));
-    if (h === "admin") { if (adminOn()) return showAdmin(); showHome(); return openLogin(); }
+    if (h === "admin") { if (adminOn()) return showAdmin(); showLanding(); return openLogin(); }
     if (h.startsWith("prezentacja--") || h.startsWith("present--")) {
       const Vs = h.split("--").slice(1).map(id => VOY.find(v => v.id === id)).filter(Boolean);
       if (Vs.length) { picked = new Set(Vs.map(v => v.id)); return showStory(Vs, true); }
     }
     if (h.startsWith("edycja-")) { const g = seriesList().find(x => x.key === h.slice(7)); if (g && g.Vs.length) return showSeries(g); }
-    const V = VOY.find(v => v.id === h); V ? showStory([V], false) : showHome();
+    if (h === "rejsy") return showHome();
+    if (h === "wydarzenia") return showEvents();
+    if (h.startsWith("wydarzenia-") && ETYPES.some(x => x.key === h.slice(11))) return showEtype(h.slice(11));
+    if (h.startsWith("wydarzenie-")) { const id = h.slice(11), E = EVT.find(x => x.id === id) || (/^typ-/.test(id) ? ENT(id) : null); if (E) return showEvent(E); if (!evLoaded) return showEvents(); }
+    if (h === "konkurs") return showContest();
+    const V = VOY.find(v => v.id === h); V ? showStory([V], false) : showLanding();
   };
   stepsEl.addEventListener("click", e => {
     if (e.target.closest("[data-home]")) { location.hash = ""; return; }
-    const b = e.target.closest(".ph button, .board .bi"); if (!b || b.closest(".cropping")) return;
-    const im = b.querySelector("img"); lbi.src = im.src; $("#lbc").textContent = im.dataset.credit ? "fot. " + im.dataset.credit : "";
-    lb.classList.add("open"); $("#lbx").focus();
+    const b = e.target.closest(".board .bi"); if (!b) return;
+    openLbFrom(b.closest(".board"), b);
   });
   const closeLb = () => lb.classList.remove("open");
   lb.addEventListener("click", e => { if (e.target !== lbi) closeLb(); });
@@ -759,9 +762,11 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
   const showAdmin = () => {
     mode = "admin"; stopStory(); navMode("admin"); homebtn.textContent = "← Strona główna"; homebtn.dataset.to = "";
     stepsEl.innerHTML = `<section class="step admin">
-      <div class="kick">Panel administratora</div>
-      <div id="a-news" class="news" aria-live="polite"></div>
-      <h1>Dodaj rejsy</h1>
+      <div class="kick">${esc(TEXTS.title || "AKŻ AGH")}</div><h1>Panel administratora</h1>
+      <nav class="atabs" role="tablist" aria-label="Sekcje panelu">${ATABS.map(([k, l]) => `<button type="button" role="tab" id="tab-${k}" data-t="${k}" aria-controls="pane-${k}">${l}<span class="tc" data-tc="${k}"></span></button>`).join("")}</nav>
+      <div class="atab" id="pane-news" role="tabpanel" aria-labelledby="tab-news" data-tab="news"><div id="a-news" class="news" aria-live="polite"></div></div>
+      <div class="atab" id="pane-voyages" role="tabpanel" aria-labelledby="tab-voyages" data-tab="voyages">
+      <h2 class="sec">Dodaj rejsy</h2>
       ${db ? "" : `<p class="warn">Baza danych jest niedostępna — zapis nie zadziała.${SELF ? " Sprawdź, czy serwer działa." : " Otwórz stronę w Claude jako edytor."}</p>`}
       <form id="af" class="form" novalidate>
         <label class="f2">Wklej wiersze z arkusza
@@ -774,15 +779,19 @@ KYVELI	49	209,4	7"></textarea>
         <div class="f2 row"><button type="submit" class="btn">Sprawdź dane</button><span class="hint2" id="a-status" role="status"></span></div>
       </form>
       <div id="a-prev"></div>
-      <h2 class="sec">Zdjęcia od uczestników</h2>
-      <p class="hint2">${SELF ? "Każdy odwiedzający" : "Każdy z dostępem „Współtwórca”"} może dodać zdjęcia przy slajdzie. Tu są te, których jeszcze nie wybrano ani nie odrzucono. Zdjęcia na slajdach układa się przyciskiem „Układaj zdjęcia” na danym slajdzie.</p>
-      <div id="a-q"></div>
-      <p class="row"><label class="btn ghost sm filebtn">Wczytaj paczkę zdjęć (.json)<input type="file" accept=".json,application/json" hidden id="a-pack"></label><span class="hint2" id="a-pack-s" role="status"></span></p>
-      <h2 class="sec">Kosz</h2>
-      <p class="hint2">Zdjęcia usunięte ze slajdów (przez administratorów albo odwiedzających w trybie otwartym) i odrzucone zgłoszenia. Można je przywrócić${SELF ? " albo usunąć na zawsze" : ""}.</p>
-      <div id="a-bin"></div>
       <h2 class="sec">Wyprawy w archiwum</h2>
-      <div id="a-list"></div>
+      <div id="a-list"></div></div>
+      <div class="atab" id="pane-photos" role="tabpanel" aria-labelledby="tab-photos" data-tab="photos">
+      <p class="hint2">${SELF ? "Każdy odwiedzający" : "Każdy z dostępem „Współtwórca”"} może dodać zdjęcia przy rejsie lub wydarzeniu. Tu są te, których jeszcze nie wybrano ani nie odrzucono, pogrupowane według miejsca — kliknij grupę, aby ją rozwinąć.</p>
+      <div class="row"><input type="search" id="a-qf" placeholder="Szukaj rejsu lub wydarzenia…" aria-label="Szukaj rejsu lub wydarzenia"></div>
+      <div id="a-q"></div>
+      <p class="row"><label class="btn ghost sm filebtn">Wczytaj paczkę zdjęć (.json)<input type="file" accept=".json,application/json" hidden id="a-pack"></label><span class="hint2" id="a-pack-s" role="status"></span></p></div>
+      <div class="atab" id="pane-contest" role="tabpanel" aria-labelledby="tab-contest" data-tab="contest"><div id="a-contest"></div></div>
+      <div class="atab" id="pane-bin" role="tabpanel" aria-labelledby="tab-bin" data-tab="bin">
+      <p class="hint2">Zdjęcia usunięte ze slajdów i galerii (przez administratorów albo odwiedzających w trybie otwartym) i odrzucone zgłoszenia. Można je przywrócić${SELF ? " albo usunąć na zawsze" : ""}.</p>
+      <div id="a-bin"></div></div>
+      <div class="atab" id="pane-events" role="tabpanel" aria-labelledby="tab-events" data-tab="events"><div id="a-events"></div></div>
+      <div class="atab" id="pane-settings" role="tabpanel" aria-labelledby="tab-settings" data-tab="settings">
       <h2 class="sec">Konta administratorów</h2>
       <div id="a-acc"></div>
       ${SELF ? `<h2 class="sec">Tryb otwarty</h2><p class="hint2" id="op-s" role="status"></p>
@@ -800,7 +809,12 @@ KYVELI	49	209,4	7"></textarea>
       <p class="hint2">Kopiuje wszystko — wyprawy, układy slajdów, kadry, autorów, zgłoszenia i zdjęcia — do schowka. Na własnym serwerze wklej to w panelu administratora, w sekcji „Kopia zapasowa”.</p>
       <div class="row"><button type="button" class="btn ghost sm" id="mv-prep">Przygotuj dane</button><button type="button" class="btn sm" id="mv-copy" hidden>Kopiuj do schowka</button></div>
       <p class="hint2" id="mv-s" role="status"></p>`}
-    </section>`;
+    </div></section>`;
+    stepsEl.querySelectorAll(".atabs [data-t]").forEach(b => b.addEventListener("click", () => setTab(b.dataset.t)));
+    stepsEl.querySelector(".atabs").addEventListener("keydown", e => { const bs = [...stepsEl.querySelectorAll(".atabs [data-t]")], i = bs.indexOf(document.activeElement);
+      if (i < 0 || !["ArrowLeft", "ArrowRight"].includes(e.key)) return; const n = bs[(i + (e.key === "ArrowRight" ? 1 : -1) + bs.length) % bs.length]; n.focus(); setTab(n.dataset.t); });
+    let t0 = "news"; try { t0 = sessionStorage.getItem("akz-atab") || (newCount() ? "news" : "photos"); } catch (e) {} setTab(t0);
+    $("#a-qf").addEventListener("input", renderQueue);
     renderOpen();
     document.querySelectorAll("[data-op]").forEach(b => b.addEventListener("click", async () => { const h = +b.dataset.op;
       try { await db.doc("site/open").set({until: h ? new Date(Date.now() + h * 3600e3).toISOString() : null, by: adminLogin || null}); OPEN_UNTIL = h ? new Date(Date.now() + h * 3600e3).toISOString() : null; renderOpen(); }
@@ -834,18 +848,45 @@ KYVELI	49	209,4	7"></textarea>
     $("#af").addEventListener("submit", e => { e.preventDefault(); preview(); });
     const pk = $("#a-pack"); if (pk) pk.addEventListener("change", async () => { const f = pk.files[0]; pk.value = ""; if (!f) return; const out = $("#a-pack-s");
       try { await importPack(f, t => { out.textContent = t; }); } catch (e) { out.textContent = e.status === 507 ? "Na serwerze skończyło się miejsce — przerwano." : "Nie udało się wczytać paczki — spróbuj ponownie (już wysłane zdjęcia się nie zdublują)."; } });
-    renderList(); renderQueue(); renderBin(); renderAccounts(); renderNews(); scrollTo(0, 0);
+    renderList(); renderQueue(); renderBin(); renderAccounts(); renderNews(); renderEvents(); renderContestAdmin(); syncTabs(); scrollTo(0, 0);
+    if (pendingNewType) { const k = pendingNewType; pendingNewType = null; openEventEditor(null, k); }
   };
-  const openSlide = (vid, key) => { location.hash = vid;
+  const ATABS = [["news", "Aktywność"], ["photos", "Zdjęcia"], ["contest", "Konkurs"], ["bin", "Kosz"], ["voyages", "Rejsy"], ["events", "Wydarzenia"], ["settings", "Ustawienia"]];
+  const setTab = k => { if (!ATABS.some(t => t[0] === k)) k = "news";
+    stepsEl.querySelectorAll(".atab").forEach(p => { p.hidden = p.dataset.tab !== k; });
+    stepsEl.querySelectorAll(".atabs [data-t]").forEach(b => { const on = b.dataset.t === k; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+    try { sessionStorage.setItem("akz-atab", k); } catch (e) {} };
+  // counts on the tabs: new activity, photos waiting, contest entries, photos in the bin
+  const syncTabs = () => { if (mode !== "admin") return; const set = (k, n, hot) => { const el = stepsEl.querySelector(`[data-tc="${k}"]`); if (el) { el.textContent = n ? n : ""; el.classList.toggle("hot", !!hot && !!n); } };
+    set("news", newCount(), true); set("photos", [...VOY, ...allEv()].reduce((n, V) => n + pendingFor(V).length, 0), true); set("contest", contestEntries().length);
+    set("bin", binItems().length); set("events", EVT.length); };
+  const openSlide = (vid, key) => { if (EVT.some(x => x.id === vid) || /^typ-/.test(vid)) { location.hash = "wydarzenie-" + vid; return; } location.hash = vid;
     setTimeout(() => { const V = VOY.find(v => v.id === vid), i = steps.findIndex(x => x.key === key); if (!V || i < 0) return;
       secs[i].scrollIntoView({block: "start"}); cur = -1; go(i); openBoard(V, key); }, 400); };
+  const openGroups = new Set();
   const renderQueue = () => { const el = $("#a-q"); if (!el) return;
-    const groups = VOY.map(V => ({V, items: pendingFor(V)})).filter(g => g.items.length);
-    el.innerHTML = groups.length ? groups.map(({V, items}) => `<div class="qv"><b>${esc(vt(V))}</b><div class="pm-g">${items.map(s2 => `<figure class="pm-t"><img src="/_blob/${esc(s2.id)}" alt=""><figcaption>${esc(s2.label || keyLabel(V, s2.key))}${s2.caption ? " · " + esc(s2.caption) : ""}${s2.author ? " · fot. " + esc(s2.author) : ""}</figcaption>
-      <div class="pm-b"><button type="button" class="link" data-os="${esc(V.id)}|${esc(s2.key)}">otwórz slajd</button><button type="button" class="link" data-qr="${esc(s2.id)}">odrzuć</button></div></figure>`).join("")}</div></div>`).join("")
-      : `<p class="hint2">${SUBS.length ? "Wszystkie zgłoszone zdjęcia zostały już przejrzane." : "Na razie nikt nie dodał zdjęć."}</p>`;
+    const f = fold(($("#a-qf") || {}).value || "").trim();
+    const all = [...VOY, ...allEv()].map(V => ({V, items: pendingFor(V)})).filter(g => g.items.length).sort((a, b) => b.items.length - a.items.length);
+    const groups = all.filter(g => !f || fold(vt(g.V)).includes(f)), total = all.reduce((n, g) => n + g.items.length, 0);
+    const thumb = (V, s2, key) => `<figure class="qt" title="${esc([s2.caption, s2.author && "fot. " + s2.author, fmtWhen(s2.ts)].filter(Boolean).join(" · "))}"><img src="/_blob/${esc(s2.id)}" alt="" loading="lazy">${s2.contest ? `<i class="ctag">konkurs</i>` : ""}
+      <figcaption>${s2.author ? "fot. " + esc(s2.author) : "bez autora"}</figcaption>
+      <div class="qa"><button type="button" class="link" data-os="${esc(V.id)}|${esc(key)}">${V.isEvent ? "do galerii" : "otwórz slajd"}</button><button type="button" class="link" data-qr="${esc(s2.id)}">odrzuć</button></div></figure>`;
+    el.innerHTML = !all.length ? `<p class="hint2">${SUBS.length ? "Wszystkie zgłoszone zdjęcia zostały już przejrzane." : "Na razie nikt nie dodał zdjęć."}</p>`
+      : `<p class="qsum"><b>${nZdj(total)}</b> czeka na wybór w ${all.length} ${plural(all.length, "miejscu", "miejscach", "miejscach")}.${f && !groups.length ? " Nic nie pasuje do wyszukiwania." : ""}</p>` +
+      groups.map(({V, items}) => { const byKey = {}; items.forEach(x => (byKey[x.key] = byKey[x.key] || []).push(x)); const nc = items.filter(x => x.contest).length;
+        return `<details class="agroup" data-g="${esc(V.id)}"${openGroups.has(V.id) ? " open" : ""}><summary>
+          <span class="sthumbs">${items.slice(0, 3).map(x => `<img src="/_blob/${esc(x.id)}" alt="" loading="lazy">`).join("")}</span>
+          <span class="gname"><b>${esc(V.general ? etName(V.type) + " · inne zdjęcia" : vt(V))}</b><small>${V.isEvent ? esc(etName(V.type)) + " · wydarzenie" : "rejs morski"}${nc ? ` · ${nc} w konkursie` : ""}</small></span><span class="cnt">${items.length}</span></summary>
+          <div class="qbody"><div class="row"><button type="button" class="btn sm" data-os="${esc(V.id)}|${esc(items[0].key)}">${V.isEvent ? "Otwórz galerię i dodaj zdjęcia" : "Otwórz wyprawę"}</button>
+            <button type="button" class="link danger" data-qrall="${esc(V.id)}">odrzuć wszystkie (${items.length})</button></div>
+            ${Object.entries(byKey).map(([key, its]) => `${V.isEvent ? "" : `<div class="qkl">${esc(keyLabel(V, key))} · ${its.length}</div>`}<div class="qgrid">${its.map(x => thumb(V, x, key)).join("")}</div>`).join("")}</div></details>`; }).join("");
+    el.querySelectorAll("details.agroup").forEach(d => d.addEventListener("toggle", () => { if (d.open) openGroups.add(d.dataset.g); else openGroups.delete(d.dataset.g); }));
     el.querySelectorAll("[data-os]").forEach(b => b.addEventListener("click", () => { const [vid, key] = b.dataset.os.split("|"); openSlide(vid, key); }));
-    el.querySelectorAll("[data-qr]").forEach(b => b.addEventListener("click", async () => { REJECTED = [...REJECTED, b.dataset.qr]; try { await db.doc("review/state").set({rejected: REJECTED}); } catch (e) {} renderQueue(); }));
+    el.querySelectorAll("[data-qr]").forEach(b => b.addEventListener("click", async () => { REJECTED = [...REJECTED, b.dataset.qr]; try { await db.doc("review/state").set({rejected: REJECTED}); } catch (e) {} renderQueue(); renderBin(); }));
+    el.querySelectorAll("[data-qrall]").forEach(b => { let arm = false; b.addEventListener("click", async () => { const g = all.find(x => x.V.id === b.dataset.qrall); if (!g) return;
+      if (!arm) { arm = true; b.textContent = "na pewno? kliknij jeszcze raz"; setTimeout(() => { arm = false; if (b.isConnected) b.textContent = `odrzuć wszystkie (${g.items.length})`; }, 5000); return; }
+      REJECTED = [...new Set([...REJECTED, ...g.items.map(x => x.id)])]; try { await db.doc("review/state").set({rejected: REJECTED}); } catch (e) {} renderQueue(); renderBin(); }); });
+    syncTabs();
   };
   // ---- photo pack: one .json file with photos and where they go (made e.g. from a WhatsApp export); every photo
   // is uploaded and laid out on its slide's board, after the photos already there ----
@@ -853,7 +894,7 @@ KYVELI	49	209,4	7"></textarea>
   const importPack = async (file, st) => {
     let P; try { P = JSON.parse(await file.text()); } catch (e) { st("To nie jest paczka zdjęć (plik JSON)."); return; }
     if (!P || P.kind !== "akz-photos" || !Array.isArray(P.items)) { st("To nie jest paczka zdjęć."); return; }
-    const V = VOY.find(v => v.id === P.v); if (!V) { st("Nie ma wyprawy „" + P.v + "”."); return; }
+    const V = ENT(P.v); if (!V) { st("Nie ma wyprawy ani wydarzenia „" + P.v + "”."); return; }
     const keys = new Set(slideKeys(V)), bad = P.items.filter(x => !keys.has(x.key)); if (bad.length) { st("Nieznane slajdy w paczce: " + [...new Set(bad.map(x => x.key))].join(", ")); return; }
     const byKey = {}; P.items.forEach(x => (byKey[x.key] = byKey[x.key] || []).push(x));
     let done = 0;
@@ -880,18 +921,22 @@ KYVELI	49	209,4	7"></textarea>
   // ---- the bin: photos taken off slides, and rejected submissions ----
   const fmtWhen = t => t ? new Date(t).toLocaleString("pl", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
   const onSomeBoard = id => Object.values(CANVAS).some(b => (b.items || []).some(it => it.id === id));
-  const binItems = () => { const out = BIN.filter(b => !onSomeBoard(b.id)).map(b => { const [vid, key] = keyOfBoard(b.from || ""); const V = VOY.find(v => v.id === vid);
+  const binItems = () => { const out = BIN.filter(b => !onSomeBoard(b.id)).map(b => { const [vid, key] = keyOfBoard(b.from || ""); const V = ENT(vid);
       return {id: b.id, kind: "bin", V, key, t: b.t, where: V ? vt(V) + " · " + keyLabel(V, key) : "wyprawa już nie istnieje", note: "usunięte" + (b.by ? " · " + b.by : ""), author: b.author}; });
     const seen = new Set(out.map(x => x.id));
     for (const id of REJECTED) { if (seen.has(id) || onSomeBoard(id)) continue; const sub = SUBS.find(x => x.id === id); if (!sub) continue; seen.add(id);
-      const V = VOY.find(v => v.id === sub.v); out.push({id, kind: "rej", V, key: sub.key, t: sub.ts, where: V ? vt(V) + " · " + keyLabel(V, sub.key) : "wyprawa już nie istnieje", note: "odrzucone zgłoszenie", author: sub.author}); }
+      const V = ENT(sub.v); out.push({id, kind: "rej", V, key: sub.key, t: sub.ts, where: V ? vt(V) + " · " + keyLabel(V, sub.key) : "wyprawa już nie istnieje", note: "odrzucone zgłoszenie", author: sub.author}); }
     return out.sort((a, b) => String(b.t || "").localeCompare(String(a.t || ""))); };
   const renderBin = () => { const el = $("#a-bin"); if (!el) return; const items = binItems();
-    el.innerHTML = items.length ? `<div class="pm-g">${items.map(x => `<figure class="pm-t"><img src="/_blob/${esc(x.id)}" alt="" loading="lazy">
-      <figcaption>${esc(x.where)}${x.author ? " · fot. " + esc(x.author) : ""}<br><small>${esc(x.note)}${x.t ? " · " + fmtWhen(x.t) : ""}</small></figcaption>
-      <div class="pm-b">${x.V ? `<button type="button" class="link" data-br="${esc(x.id)}">przywróć</button>` : ""}${SELF ? `<button type="button" class="link danger" data-bd="${esc(x.id)}">usuń na zawsze</button>` : ""}</div></figure>`).join("")}</div>
-      <p class="hint2" id="bin-s" role="status"></p>`
+    const bg = {}; items.forEach(x => { const k = x.V ? x.V.id : "—"; (bg[k] = bg[k] || {V: x.V, items: []}).items.push(x); });
+    el.innerHTML = items.length ? `<p class="hint2" id="bin-s" role="status"></p>` + Object.entries(bg).map(([k, g]) => `<details class="agroup"><summary>
+        <span class="sthumbs">${g.items.slice(0, 3).map(x => `<img src="/_blob/${esc(x.id)}" alt="" loading="lazy">`).join("")}</span>
+        <span class="gname"><b>${g.V ? esc(vt(g.V)) : "Usunięte wyprawy i wydarzenia"}</b><small>${g.V ? (g.V.isEvent ? "wydarzenie" : "rejs morski") : ""}</small></span><span class="cnt">${g.items.length}</span></summary>
+      <div class="qgrid">${g.items.map(x => `<figure class="qt" title="${esc([x.where, x.author && "fot. " + x.author, x.note, fmtWhen(x.t)].filter(Boolean).join(" · "))}"><img src="/_blob/${esc(x.id)}" alt="" loading="lazy">
+      <figcaption>${esc(x.note)}${x.t ? " · " + fmtWhen(x.t) : ""}</figcaption>
+      <div class="qa">${x.V ? `<button type="button" class="link" data-br="${esc(x.id)}">przywróć</button>` : ""}${SELF ? `<button type="button" class="link danger" data-bd="${esc(x.id)}">usuń na zawsze</button>` : ""}</div></figure>`).join("")}</div></details>`).join("")
       : `<p class="hint2">Kosz jest pusty.</p>`;
+    syncTabs();
     const st = () => $("#bin-s");
     el.querySelectorAll("[data-br]").forEach(b => b.addEventListener("click", async () => { const x = items.find(y => y.id === b.dataset.br); if (!x) return; b.disabled = true;
       try {
@@ -900,7 +945,7 @@ KYVELI	49	209,4	7"></textarea>
           const it = fitItem({id: x.id, t: new Date().toISOString(), x: 0.04 + (n % 6) * 0.08, y: 0.04 + (n % 6) * 0.06, w: 0.4, h: 0.4, ar: 0.6667, z: Math.max(0, ...T.items.map(y => y.z || 0)) + 1,
             ...(x.author ? {author: x.author} : {})});
           const items2 = [...T.items, it]; await db.doc("canvas/" + id).set({v: 2, h: 1, items: items2, updated: new Date().toISOString(), by: uid || null});
-          CANVAS[id] = {v: 2, h: 1, items: items2}; BIN = BIN.filter(y => y.id !== x.id); st().textContent = "Przywrócono na slajd: " + x.where; }
+          CANVAS[id] = {v: 2, h: 1, items: items2}; BIN = BIN.filter(y => y.id !== x.id); st().textContent = "Przywrócono: " + x.where; }
         renderBin(); renderNews();
       } catch (e) { b.disabled = false; st().textContent = "Nie udało się przywrócić — spróbuj ponownie."; } }));
     el.querySelectorAll("[data-bd]").forEach(b => { let arm = false; b.addEventListener("click", async () => {
@@ -1163,6 +1208,16 @@ KYVELI	49	209,4	7"></textarea>
   const adminOn = () => !!(canEditor && adminLogin);
   const editOn = () => adminOn() && editMode;
   let SUBS = [], REJECTED = [], TEXTS = {};
+  let EVT = [], AWARDS = {};   // club events (events/<id>) and contest awards (site/contest)
+  const ETYPES = [{key: "wrm", name: "WRM"}, {key: "bean", name: "BEAN"}, {key: "beskidy", name: "Beskidzkie Szczytowanie"}, {key: "siedziba", name: "Siedziba"},
+    {key: "majowka", name: "Majówka"}, {key: "czerwcowka", name: "Czerwcówka"}, {key: "rozpoczecie", name: "Rozpoczęcie sezonu"}, {key: "zakonczenie", name: "Zakończenie sezonu"}];
+  const normE = (id, d) => ({id, type: d.type || "wrm", name: d.name || "", title: d.name || `${etName(d.type || "wrm")}${d.start ? " " + String(d.start).slice(0, 4) : ""}`,
+    start: d.start || null, end: d.end || null, place: d.place || "", desc: d.desc || "", created: d.created || null, isEvent: true,
+    slides: {}, photos: {}, credits: {}, legs: [], ports: {}, boatTot: []});
+  const sortEvt = () => EVT.sort((a, b) => String(b.start || "").localeCompare(String(a.start || "")));
+  const typeEv = k => ({...normE("typ-" + k, {type: k, name: etName(k)}), general: true});
+  const ENT = id => VOY.find(v => v.id === id) || EVT.find(e => e.id === id) || (/^typ-/.test(id) && ETYPES.some(t => "typ-" + t.key === id) ? typeEv(id.slice(4)) : null);
+  const allEv = () => [...EVT, ...ETYPES.map(t => typeEv(t.key))];
   const b64e = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
   const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   const hashPw = async (pw, salt, iter = 150000) => {
@@ -1240,33 +1295,39 @@ KYVELI	49	209,4	7"></textarea>
     return new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", 0.85));
   };
   const openUpload = (V, key, label) => {
-    const can = !!(db && assets && uid);
-    openModal(`<h2>Dodaj zdjęcia</h2><p class="hint2">${esc(vt(V))} · ${esc(label)}</p>
+    const can = !!(db && assets && uid), direct = !!V.isEvent && canArrange();
+    openModal(`<h2>Dodaj zdjęcia</h2><p class="hint2">${esc(vt(V))}${V.isEvent ? "" : " · " + esc(label)}</p>
       ${can ? `<form id="uf" class="form one" novalidate>
         <label>Zdjęcia <small>(najwyżej 50 MB każde)</small><input id="uf-f" type="file" accept="image/*" multiple required></label>
         <label>Opis <span class="opt">(opcjonalnie — co jest na zdjęciu)</span><input id="uf-c" maxlength="200"></label>
-        <label>Autor zdjęć <span class="opt">(opcjonalnie — imię i nazwisko pojawi się pod zdjęciem)</span><input id="uf-a" maxlength="80" autocomplete="name"></label>
-        <p class="hint2">Zdjęcia trafią do administratorów, którzy wybiorą, co pokazać na stronie.</p>
+        <label>Autor zdjęć <span class="opt">(imię i nazwisko pojawi się na zdjęciu)</span><input id="uf-a" maxlength="80" autocomplete="name"></label>
+        <label class="chk"><input type="checkbox" id="uf-k"> Chcę wziąć udział w konkursie fotograficznym <span class="opt">(wymaga podania autora)</span></label>
+        <p class="hint2">${direct ? "Zdjęcia od razu pojawią się w galerii wydarzenia." : "Zdjęcia trafią do administratorów, którzy wybiorą, co pokazać na stronie."}</p>
         <div class="row"><button type="submit" class="btn">Wyślij</button><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>
         <div class="bar" id="uf-bar" hidden><i></i></div><p class="hint2" id="uf-s" role="status"></p></form>`
       : SELF ? `<p>Nie udało się połączyć z serwerem — spróbuj za chwilę.</p><div class="row"><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>`
       : `<p>Aby dodawać zdjęcia, zaloguj się do Claude i poproś właściciela strony o dostęp „Współtwórca” (Contributor) lub wyższy.</p><div class="row"><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>`}`);
     if (!can) return;
     $("#uf").addEventListener("submit", async e => { e.preventDefault();
-      const author = $("#uf-a").value.trim();
+      const author = $("#uf-a").value.trim(), contest = $("#uf-k").checked;
       const all = [...$("#uf-f").files], st = $("#uf-s"); if (!all.length) { st.textContent = "Wybierz co najmniej jedno zdjęcie."; return; }
+      if (contest && !author) { st.textContent = "Wpisz autora zdjęć — bez tego zdjęcia nie mogą wziąć udziału w konkursie."; $("#uf-a").focus(); return; }
       const big = all.filter(tooBig), files = all.filter(f => !tooBig(f)); if (!files.length) { st.textContent = bigNote(big); return; }
       const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#uf-bar").hidden = false;
+      if (direct) { const n = await uploadToGallery(V, files, author, contest, t => { st.textContent = bigNote(big) + t; }, f => { $("#uf-bar i").style.width = (100 * f) + "%"; });
+        $("#uf-bar i").style.width = "100%"; btn.disabled = false; $("#uf-f").value = "";
+        if (n) { st.textContent = `Dodano ${nZdj(n)} do galerii${contest ? " i zgłoszono do konkursu" : ""}.`; if (mode === "event") showEvent(V, true); }
+        return; }
       const items = [];
       for (let i = 0; i < files.length; i++) { st.textContent = bigNote(big) + `Wysyłam ${i + 1} z ${files.length}…`; $("#uf-bar i").style.width = (100 * i / files.length) + "%";
-        try { const r = await assets.upload(await shrink(files[i])); items.push({id: r.id, v: V.id, key, label, caption: $("#uf-c").value.trim(), author, ts: new Date().toISOString()}); }
+        try { const r = await assets.upload(await shrink(files[i])); items.push({id: r.id, v: V.id, key, label, caption: $("#uf-c").value.trim(), author, ...(contest ? {contest: true} : {}), ts: new Date().toISOString()}); }
         catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane. Daj znać administratorowi."
           : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + files[i].name : err.status === 413 ? `Plik większy niż ${MAX_MB} MB: ` + files[i].name : "Nie udało się wysłać: " + files[i].name; } }
       $("#uf-bar i").style.width = "100%";
       if (items.length) { try { const ref = db.doc("submissions/" + uid); const cur0 = await ref.get();
           const prevItems = cur0.exists ? (cur0.data().items || []) : [];
           await ref.set({items: [...prevItems, ...items].slice(-800)});
-          st.textContent = `Dziękujemy! Wysłano ${items.length} ${plural(items.length, "zdjęcie", "zdjęcia", "zdjęć")} — czekają na wybór administratora.`;
+          st.textContent = `Dziękujemy! Wysłano ${nZdj(items.length)}${contest ? " (zgłoszone do konkursu)" : ""} — czekają na wybór administratora.`;
         } catch (err) { st.textContent = "Zdjęcia wysłano, ale nie udało się ich zgłosić — spróbuj ponownie."; } }
       btn.disabled = false; $("#uf-f").value = "";
     });
@@ -1291,7 +1352,7 @@ KYVELI	49	209,4	7"></textarea>
     await metaSet(V.id, patch); };
 
   // ---- per-slide editor ----
-  const keyLabel = (V, key) => { const p = key.split(":");
+  const keyLabel = (V, key) => { if (V.isEvent) return "zdjęcia"; const p = key.split(":");
     if (key === "hero") return "strona tytułowa"; if (key === "log") return "dziennik";
     const legName = i => { const st = (V.legs[i] || {}).stops || []; return `rejs ${i + 1}` + (st.length ? ` · ${st[0]}${st.length > 1 ? " – " + st[st.length - 1] : ""}` : ""); };
     if (p[0] === "leg") return legName(+p[1]); if (p[0] === "boats") return legName(+p[1]) + " · jachty";
@@ -1372,13 +1433,13 @@ KYVELI	49	209,4	7"></textarea>
   };
   stepsEl.addEventListener("click", e => {
     const up = e.target.closest("[data-up]"), ed = e.target.closest("[data-ed]"), te = e.target.closest("[data-te]");
-    if (up) { const [vid, key] = up.dataset.up.split("|"); const V = VOY.find(v => v.id === vid); if (V) openUpload(V, key, keyLabel(V, key)); }
+    if (up) { const [vid, key] = up.dataset.up.split("|"); const V = ENT(vid); if (V) openUpload(V, key, keyLabel(V, key)); }
     if (ed) { const [vid, key] = ed.dataset.ed.split("|"); const V = VOY.find(v => v.id === vid); if (V) openEditor(V, key); }
     if (te) openTextEditor(te.dataset.te);
     const po = e.target.closest("[data-ports]");
     if (po) { const V = VOY.find(v => v.id === po.dataset.ports); if (V) openPorts(V.id); }
     const bo = e.target.closest("[data-board]");
-    if (bo) { const [vid, key] = bo.dataset.board.split("|"); const V = VOY.find(v => v.id === vid); if (V) openBoard(V, key); }
+    if (bo) { const [vid, key] = bo.dataset.board.split("|"); const V = ENT(vid); if (V) openBoard(V, key); }
   });
 
   // ---- port editor: drag a port on the map, click "wskaż na mapie" then the map, or type coordinates ----
@@ -1466,9 +1527,11 @@ KYVELI	49	209,4	7"></textarea>
         <div class="bed-t"><b>Układanie zdjęć</b><span>${esc(vt(V))} · ${esc(keyLabel(V, key))}</span></div>
         <label class="btn sm filebtn">Dodaj zdjęcia<input type="file" accept="image/*" multiple hidden id="bed-f"></label>
         <input id="bed-a" placeholder="Autor zdjęć (opcjonalnie)" maxlength="80" aria-label="Autor dodawanych zdjęć">
+        <label class="chk bchk"><input type="checkbox" id="bed-k"> Do konkursu</label>
         <span class="bed-sel" hidden><button type="button" data-a="front">Na wierzch</button><button type="button" data-a="back">Na spód</button>
           <button type="button" data-a="l" aria-label="Obróć w lewo">↺</button><button type="button" data-a="r" aria-label="Obróć w prawo">↻</button>
           <input id="bed-au" maxlength="80" placeholder="Autor tego zdjęcia" aria-label="Autor zaznaczonego zdjęcia">
+          <label class="chk bchk"><input type="checkbox" id="bed-ic"> W konkursie</label>
           <button type="button" data-a="del" class="del">Usuń${editOn() ? " (do kosza)" : ""}</button>
           ${editOn() ? `<select id="bed-mv" aria-label="Przenieś zaznaczone zdjęcie na inny slajd"><option value="">Przenieś na slajd…</option>
             ${slideKeys(V).filter(k => k !== key).map(k => `<option value="${esc(k)}">${esc(keyLabel(V, k))}</option>`).join("")}</select>` : ""}</span>
@@ -1491,7 +1554,7 @@ KYVELI	49	209,4	7"></textarea>
         { const au = authorOf(V, it); return `<div class="bit${it.id === sel ? " sel" : ""}" data-id="${esc(it.id)}" style="${itemCss(it)}" tabindex="0" aria-label="Zdjęcie${au ? ", autor " + esc(au) : ""}">
           <img src="/_blob/${esc(it.id)}" alt="" draggable="false">${au ? `<span class="bcr">fot. ${esc(au)}</span>` : ""}<span class="rz" aria-hidden="true"></span></div>`; }).join("")
         : `<p class="bed-empty">Tablica jest pusta. Dodaj zdjęcia przyciskiem u góry — potem przeciągnij je, gdzie chcesz.</p>`;
-      selBar.hidden = !sel; if (sel && item(sel) && document.activeElement !== auIn) auIn.value = authorOf(V, item(sel));
+      selBar.hidden = !sel; if (sel && item(sel) && document.activeElement !== auIn) auIn.value = authorOf(V, item(sel)); if (sel && item(sel)) icIn.checked = !!item(sel).contest;
     };
     // changes are written 0.7 s after the last edit; closing writes a pending change immediately
     const flush = () => { clearTimeout(saveT); saveT = null; saving = saving.then(async () => {
@@ -1504,7 +1567,11 @@ KYVELI	49	209,4	7"></textarea>
     const item = idv => B.items.find(it => it.id === idv);
     const auIn = el.querySelector("#bed-au");
     const select = idv => { sel = idv; board.querySelectorAll(".bit").forEach(n => n.classList.toggle("sel", n.dataset.id === idv)); selBar.hidden = !sel;
-      const it = item(idv); if (it && document.activeElement !== auIn) auIn.value = authorOf(V, it); };
+      const it = item(idv); if (it && document.activeElement !== auIn) auIn.value = authorOf(V, it); if (it) icIn.checked = !!it.contest; };
+    const icIn = el.querySelector("#bed-ic");
+    icIn.addEventListener("change", () => { const it = item(sel); if (!it) return;
+      if (icIn.checked && !authorOf(V, it)) { icIn.checked = false; st.textContent = "Najpierw wpisz autora — zdjęcie bez autora nie może wziąć udziału w konkursie."; auIn.focus(); return; }
+      if (icIn.checked) it.contest = true; else delete it.contest; save(); });
     // the author of the selected photo, shown on it as "fot. …"
     auIn.addEventListener("input", () => { const it = item(sel); if (!it) return; it.author = auIn.value.trim();
       const n = board.querySelector(`.bit[data-id="${CSS.escape(sel)}"]`); if (n) { let c = n.querySelector(".bcr");
@@ -1539,7 +1606,8 @@ KYVELI	49	209,4	7"></textarea>
     document.addEventListener("keydown", keys);
     // add photos: they land in a cascade where the board is currently scrolled to
     el.querySelector("#bed-f").addEventListener("change", async e => {
-      const all = [...e.target.files], author = el.querySelector("#bed-a").value.trim(); e.target.value = "";
+      const all = [...e.target.files], author = el.querySelector("#bed-a").value.trim(), contest = el.querySelector("#bed-k").checked; e.target.value = "";
+      if (contest && !author) { st.textContent = "Wpisz autora zdjęć — bez tego nie mogą wziąć udziału w konkursie."; el.querySelector("#bed-a").focus(); return; }
       const big = all.filter(tooBig), files = all.filter(f => !tooBig(f)); if (big.length) st.textContent = bigNote(big);
       let k = 0;
       for (const f of files) {
@@ -1548,7 +1616,7 @@ KYVELI	49	209,4	7"></textarea>
           const blob = await shrink(f); const bmp = await createImageBitmap(blob).catch(() => null);
           const ar = bmp ? bmp.height / bmp.width : 0.75; const r = await assets.upload(blob);
           const it = {id: r.id, t: new Date().toISOString(), x: 0.04 + (k % 6) * 0.08, y: 0.04 + (k % 6) * 0.06, ...boxFor(ar), ar: +ar.toFixed(4),
-            z: Math.max(0, ...B.items.map(x => x.z || 0)) + 1, author: author || undefined, by: uid || undefined};
+            z: Math.max(0, ...B.items.map(x => x.z || 0)) + 1, author: author || undefined, ...(contest ? {contest: true} : {}), by: uid || undefined};
           if (!item(it.id)) B.items.push(fitItem(it)); removed.delete(it.id); sel = it.id; k++; draw();
         } catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane." : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + f.name : err.status === 413 ? `Plik większy niż ${MAX_MB} MB: ` + f.name : "Nie udało się wysłać: " + f.name; }
       }
@@ -1575,7 +1643,7 @@ KYVELI	49	209,4	7"></textarea>
     const tray = el.querySelector("#bed-tray");
     const drawTray = () => { if (!tray) return; const onBoard = new Set(B.items.map(x => x.id)), q = pendingFor(V).filter(x => !onBoard.has(x.id) && !removed.has(x.id));
       tray.innerHTML = q.length ? `<span>Czekają na wybór (${q.length}) — kliknij, aby dodać na tę tablicę:</span>${q.map(x =>
-        `<button type="button" data-q="${esc(x.id)}" title="${esc([keyLabel(V, x.key), x.author && "fot. " + x.author].filter(Boolean).join(" · "))}"><img src="/_blob/${esc(x.id)}" alt="Zdjęcie z kolejki${x.author ? ", autor " + esc(x.author) : ""}"></button>`).join("")}` : ""; };
+        `<button type="button" data-q="${esc(x.id)}" title="${esc([keyLabel(V, x.key), x.author && "fot. " + x.author, x.contest && "zgłoszone do konkursu"].filter(Boolean).join(" · "))}"><img src="/_blob/${esc(x.id)}" alt="Zdjęcie z kolejki${x.author ? ", autor " + esc(x.author) : ""}"></button>`).join("")}` : ""; };
     const adding = new Set();
     if (tray) tray.addEventListener("click", e => { const b = e.target.closest("[data-q]"); if (!b) return; const q = SUBS.find(x => x.id === b.dataset.q); if (!q) return;
       // a second click while the picture is still loading must not add it twice
@@ -1583,11 +1651,264 @@ KYVELI	49	209,4	7"></textarea>
       const img = new Image(); img.onerror = () => { adding.delete(q.id); b.disabled = false; };
       img.onload = () => { adding.delete(q.id); if (item(q.id)) return; const ar = img.naturalHeight / img.naturalWidth || 0.75, n = B.items.length;
         B.items.push(fitItem({id: q.id, t: new Date().toISOString(), x: 0.04 + (n % 6) * 0.08, y: 0.04 + (n % 6) * 0.06, ...boxFor(ar), ar: +ar.toFixed(4),
-          z: topZ(B.items), author: q.author || undefined, by: uid || undefined}));
+          z: topZ(B.items), author: q.author || undefined, ...(q.contest ? {contest: true} : {}), by: uid || undefined}));
         sel = q.id; draw(); drawTray(); save(); }; img.src = "/_blob/" + q.id; });
     drawTray(); draw();
     addEventListener("resize", draw); draw();
   };
+
+  // ================= CLUB EVENTS: no map, just events and their photos =================
+  // events/<id>: {type, name, start, end, place, desc}. Photos of an event live on one board, canvas/<id>__main, shown as a gallery.
+  const EKEY = "main";
+  const setNoMap = on => { if (document.body.classList.contains("nomap") === on) return; document.body.classList.toggle("nomap", on); if (!on) requestAnimationFrame(() => map.resize()); };
+  const etName = k => (((TEXTS.etypes || {})[k] || {}).name) || (ETYPES.find(t => t.key === k) || {}).name || k;
+  const etDesc = k => ((TEXTS.etypes || {})[k] || {}).desc || "";
+  const evsOf = k => EVT.filter(e => e.type === k);
+  const typePhotos = k => [...evsOf(k), typeEv(k)].reduce((n, E) => n + galItems(E).length, 0);
+  const typeCover = k => [...evsOf(k), typeEv(k)].map(evCover).find(Boolean);
+  const galItems = E => ((boardOf(E, EKEY) || {items: []}).items).slice().sort((a, b) => (a.z || 0) - (b.z || 0));
+  const evCover = E => { const it = galItems(E)[0]; return it ? "/_blob/" + it.id : null; };
+  const nZdj = n => `${n} ${plural(n, "zdjęcie", "zdjęcia", "zdjęć")}`;
+  const AWARD = {best: "Najlepsze zdjęcie", honor: "Wyróżnienie"};
+  const awardTag = id => AWARDS[id] && AWARD[AWARDS[id]] ? `<span class="award${AWARDS[id] === "best" ? " best" : ""}">${AWARDS[id] === "best" ? "🏆 " : ""}${esc(AWARD[AWARDS[id]])}</span>` : "";
+  // justified rows without any script: each photo grows in proportion to its width/height, so a row keeps one height
+  const galHtml = (E, items, opts = {}) => (opts.h = opts.h || 260, 0) || items.length ? `<div class="gal${opts.manage ? " manage" : ""}">${items.map(it => { const au = E ? authorOf(E, it) : it.author || "", ar = it.ar > 0.2 && it.ar < 5 ? it.ar : 0.75, r = (1 / ar).toFixed(3);
+      return `<div class="gi${opts.sel === it.id ? " sel" : ""}" data-gid="${esc(it.id)}" style="flex:${r} 1 ${Math.round((opts.h || 210) / ar)}px;aspect-ratio:${r}">
+        <button type="button" class="gb" aria-label="${opts.manage ? "Zaznacz zdjęcie" : "Powiększ zdjęcie"}${au ? ", fot. " + esc(au) : ""}"><img loading="lazy" src="/_blob/${esc(it.id)}" alt="" data-credit="${esc(au)}"></button>
+        ${au ? `<span class="bcr">fot. ${esc(au)}</span>` : ""}${awardTag(it.id)}${it.contest && !AWARDS[it.id] && (opts.manage || opts.flags) ? `<span class="cflag">w konkursie</span>` : ""}${opts.extra ? opts.extra(it) : ""}</div>`; }).join("")}</div>`
+    : `<p class="hint2 galempty">${opts.empty || "Nie ma tu jeszcze zdjęć."}</p>`;
+  const evMeta = E => [etName(E.type), dates(E), E.place].filter(Boolean).join(" · ");
+
+  const showLanding = () => {
+    mode = "landing"; stopStory(); navMode("landing");
+    const t = totals(VOY), nPhotos = allEv().reduce((n, E) => n + galItems(E).length, 0), lastE = allEv().find(evCover), nC = contestEntries().length;
+    stepsEl.innerHTML = `<section class="step landing"><div class="kick">${esc(TEXTS.kick || "Dziennik klubowy")}</div><h1>${esc(TEXTS.title || "AKŻ AGH")}</h1>${TEXTS.intro ? `<p class="sub">${esc(TEXTS.intro)}</p>` : ""}
+      ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-te="">Edytuj teksty</button></div>` : ""}
+      <div class="doors">
+        <a class="door" href="#rejsy"><img src="${VOY[0] ? coverOf(VOY[0], 0) : PH(0)}" alt=""><span class="in"><span class="kick">${nRejs(t.legs)} · ${fmt(t.nm)} Mm</span><b>Rejsy morskie</b>
+          <span class="full">Mapa wypraw, trasy, jachty i zdjęcia z rejsów</span></span></a>
+        <a class="door" href="#wydarzenia"><img src="${lastE ? evCover(lastE) : PH(7)}" alt=""><span class="in"><span class="kick">${EVT.length} ${plural(EVT.length, "wydarzenie", "wydarzenia", "wydarzeń")} · ${nZdj(nPhotos)}</span><b>Wydarzenia klubowe</b>
+          <span class="full">${ETYPES.slice(0, 5).map(x => esc(etName(x.key))).join(", ")} i inne — zdjęcia z życia klubu</span></span></a>
+      </div>
+      <a class="contestbar" href="#konkurs"><b>🏆 Konkurs fotograficzny</b><span>${nC ? nZdj(nC) + " w konkursie" : "Dodając zdjęcie, zaznacz „Chcę wziąć udział w konkursie”"}</span></a>
+    </section>`;
+    scrollTo(0, 0);
+  };
+  const showEvents = () => {
+    mode = "events"; stopStory(); navMode("events"); setNoMap(true); homebtn.textContent = "← Strona główna"; homebtn.dataset.to = "";
+    stepsEl.innerHTML = `<section class="step evhome"><div class="kick">${esc(TEXTS.title || "AKŻ AGH")}</div><h1>Wydarzenia klubowe</h1>
+      <p class="sub">Zdjęcia z wydarzeń klubu. Wybierz rodzaj wydarzenia, potem edycję — przy każdej możesz dodać swoje zdjęcia.</p>
+      ${editOn() ? `<div class="stools"><a class="tbtn ed" href="#admin" data-atab="events">Dodaj wydarzenie</a></div>` : ""}
+      <div class="series">${ETYPES.map(x => { const Es = evsOf(x.key), c = typeCover(x.key), n = typePhotos(x.key);
+        return `<a class="stile${Es.length || n ? "" : " quiet"}" href="#wydarzenia-${x.key}">${c ? `<img src="${c}" alt="" loading="lazy">` : `<span class="noimg" aria-hidden="true"></span>`}
+          <span class="in"><span class="kick">${Es.length ? `${Es.length} ${plural(Es.length, "edycja", "edycje", "edycji")}` : "wspólna galeria"}</span><b>${esc(etName(x.key))}</b>
+          <span class="sline">${n ? nZdj(n) : "bez zdjęć — dodaj pierwsze"}</span></span></a>`; }).join("")}</div>
+      <a class="contestbar" href="#konkurs"><b>🏆 Konkurs fotograficzny</b><span>Zobacz zdjęcia zgłoszone do konkursu</span></a></section>`;
+    scrollTo(0, 0);
+  };
+  const showEtype = k => {
+    if (!evsOf(k).length) return showEvent(typeEv(k));
+    mode = "etype"; stopStory(); navMode("events"); setNoMap(true); homebtn.textContent = "← Wydarzenia klubowe"; homebtn.dataset.to = "wydarzenia";
+    const Es = evsOf(k);
+    stepsEl.innerHTML = `<section class="step evhome"><div class="kick">Wydarzenia klubowe</div><h1>${esc(etName(k))}</h1>${etDesc(k) ? `<p class="desc">${esc(etDesc(k))}</p>` : ""}
+      ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-tet="${k}">Edytuj nazwę i opis</button><a class="tbtn ed" href="#admin" data-atab="events" data-newtype="${k}">Dodaj edycję</a></div>` : ""}
+      ${Es.length ? `<div class="evlist">${Es.map(E => { const items = galItems(E), c = evCover(E);
+        return `<a class="evcard" href="#wydarzenie-${encodeURIComponent(E.id)}">${c ? `<img src="${c}" alt="" loading="lazy">` : `<span class="noimg" aria-hidden="true"></span>`}
+          <span class="in"><span class="kick">${esc([dates(E), E.place].filter(Boolean).join(" · ") || "data nieznana")}</span><b>${esc(vt(E))}</b><span class="sline">${items.length ? nZdj(items.length) : "bez zdjęć — dodaj pierwsze"}</span></span></a>`; }).join("")}
+        ${(() => { const G = typeEv(k), n = galItems(G).length, c = evCover(G); return `<a class="evcard general" href="#wydarzenie-${G.id}">${c ? `<img src="${c}" alt="" loading="lazy">` : `<span class="noimg" aria-hidden="true"></span>`}
+          <span class="in"><span class="kick">bez konkretnej edycji</span><b>Inne zdjęcia</b><span class="sline">${n ? nZdj(n) : "wspólna galeria — dodaj zdjęcia"}</span></span></a>`; })()}</div>`
+        : `<p class="hint2">Nie ma jeszcze żadnej edycji.${editOn() ? " Dodaj ją w panelu administratora (zakładka Wydarzenia)." : ""}</p>`}</section>`;
+    scrollTo(0, 0);
+  };
+
+  // ---- one event: its photos as a gallery; adding photos like on a voyage slide; admins (and anyone in open mode) manage them ----
+  let evManage = false, evSel = null, evSaveT = 0, evSaving = Promise.resolve(), evDraft = null;
+  const evStatus = t => { const s = $("#ev-s"); if (s) s.textContent = t; };
+  const saveGallery = (E, items, now = false) => { evDraft = {E, items}; clearTimeout(evSaveT); evStatus("Zapisuję…");
+    const go = () => { const d = evDraft; evDraft = null; if (!d) return evSaving;
+      evSaving = evSaving.then(async () => { const id = boardId(d.E, EKEY);
+        const out = d.items.map((it, i) => ({...it, x: 0, y: 0, w: 0.3, h: +Math.min(1.5, 0.3 * (it.ar || 0.75)).toFixed(4), z: i + 1}));
+        try { await db.doc("canvas/" + id).set({v: 2, h: 1, kind: "gallery", items: out, updated: new Date().toISOString(), by: uid || null}); CANVAS[id] = {v: 2, h: 1, kind: "gallery", items: out}; evStatus("Zapisano"); }
+        catch (e) { evStatus(e.status === 403 ? "Tryb otwarty się skończył — zmiany nie zostały zapisane." : e.status === 507 ? "Na serwerze skończyło się miejsce — nie zapisano." : "Nie udało się zapisać — spróbuj jeszcze raz."); } });
+      return evSaving; };
+    if (now) return go(); evSaveT = setTimeout(go, 600); return evSaving; };
+  const flushGallery = () => { clearTimeout(evSaveT); return evDraft ? saveGallery(evDraft.E, evDraft.items, true) : evSaving; };
+  const newGalItem = (id, ar, author, contest) => ({id, t: new Date().toISOString(), ar: +(+ar || 0.75).toFixed(4), ...(author ? {author} : {}), ...(contest ? {contest: true} : {}), by: uid || undefined});
+  const showEvent = (E, keepScroll) => {
+    if (evDraft && evDraft.E.id !== E.id) flushGallery();
+    const sameEv = mode === "event" && stepsEl.dataset.ev === E.id;
+    const solo = E.general && !evsOf(E.type).length;
+    mode = "event"; stopStory(); navMode("events"); homebtn.textContent = solo ? "← Wydarzenia klubowe" : "← " + etName(E.type); homebtn.dataset.to = solo ? "wydarzenia" : "wydarzenia-" + E.type;
+    if (!sameEv) { evManage = false; evSel = null; }
+    if (!canArrange()) evManage = false;
+    const items = evDraft && evDraft.E.id === E.id ? evDraft.items : galItems(E), pend = editOn() ? pendingFor(E) : [];
+    const y0 = scrollY; stepsEl.dataset.ev = E.id;
+    const it = evManage && evSel ? items.find(x => x.id === evSel) : null;
+    stepsEl.innerHTML = `<section class="step evpage"><div class="kick">${E.general ? "Wydarzenia klubowe" + (solo ? "" : " · " + esc(etName(E.type))) : esc(evMeta(E))}</div><h1>${E.general && !solo ? "Inne zdjęcia · " + esc(etName(E.type)) : esc(vt(E))}</h1>
+      ${E.general ? (etDesc(E.type) ? `<p class="desc">${esc(etDesc(E.type))}</p>` : "") + `<p class="hint2">${solo ? "Wspólna galeria — nie ma jeszcze osobnych edycji." : "Zdjęcia, które nie należą do żadnej konkretnej edycji."}</p>` : E.desc ? `<p class="desc">${esc(E.desc)}</p>` : ""}
+      <div class="stools">
+        <button type="button" class="tbtn${canArrange() && !editOn() ? " open" : ""}" data-up="${esc(E.id)}|${EKEY}">Dodaj zdjęcia</button>
+        ${canArrange() && items.length ? `<button type="button" class="tbtn ${editOn() ? "ed" : "open"}" id="ev-man" aria-pressed="${evManage}">${evManage ? "Gotowe" : "Zarządzaj zdjęciami"}</button>` : ""}
+        ${editOn() && !E.general ? `<button type="button" class="tbtn ed" data-eved="${esc(E.id)}">Edytuj wydarzenie</button>` : ""}
+        ${editOn() && E.general ? `<button type="button" class="tbtn ed" data-tet="${E.type}">Edytuj nazwę i opis</button><a class="tbtn ed" href="#admin" data-atab="events" data-newtype="${E.type}">Dodaj edycję</a>` : ""}
+        <span class="hint2" id="ev-s" role="status"></span></div>
+      ${pend.length ? `<div class="evtray"><span>Czekają na wybór (${pend.length}) — kliknij zdjęcie, aby dodać je do galerii:</span>
+        <div class="evq">${pend.map(x => `<button type="button" data-q="${esc(x.id)}" title="${esc([x.author && "fot. " + x.author, x.contest && "zgłoszone do konkursu", x.caption].filter(Boolean).join(" · "))}"><img src="/_blob/${esc(x.id)}" alt="Zdjęcie z kolejki${x.author ? ", autor " + esc(x.author) : ""}" loading="lazy">${x.contest ? `<i>konkurs</i>` : ""}</button>`).join("")}</div>
+        <div class="row"><button type="button" class="btn sm" id="ev-qall">Dodaj wszystkie (${pend.length})</button></div></div>` : ""}
+      ${evManage ? `<div class="evbar"${it ? "" : " hidden"}>
+        <input id="ev-au" maxlength="80" placeholder="Autor zdjęcia" aria-label="Autor zaznaczonego zdjęcia" value="${it ? esc(authorOf(E, it)) : ""}">
+        <label class="chk"><input type="checkbox" id="ev-c"${it && it.contest ? " checked" : ""}> W konkursie</label>
+        <button type="button" class="btn ghost sm" data-ea="first">Na początek</button><button type="button" class="btn ghost sm" data-ea="up" aria-label="Wcześniej">←</button><button type="button" class="btn ghost sm" data-ea="down" aria-label="Później">→</button>
+        ${editOn() ? `<select id="ev-mv" aria-label="Przenieś zaznaczone zdjęcie do innego wydarzenia"><option value="">Przenieś do…</option>${allEv().filter(x => x.id !== E.id).map(x => `<option value="${esc(x.id)}">${esc(x.general ? etName(x.type) + " · inne zdjęcia" : vt(x))}</option>`).join("")}</select>` : ""}
+        <button type="button" class="btn ghost sm del" data-ea="del">Usuń${editOn() ? " (do kosza)" : ""}</button></div>
+        <p class="hint2">Kliknij zdjęcie, aby je zaznaczyć. Zmiany zapisują się same${editOn() ? "" : " i od razu widzą je wszyscy"}.</p>` : ""}
+      ${galHtml(E, items, {manage: evManage, sel: evSel, empty: "Nie ma tu jeszcze zdjęć — dodaj pierwsze przyciskiem „Dodaj zdjęcia”."})}
+    </section>`;
+    if (keepScroll) scrollTo(0, y0); else scrollTo(0, 0);
+    const list = () => evDraft && evDraft.E.id === E.id ? evDraft.items : galItems(E).map(x => ({...x}));
+    const man = $("#ev-man"); if (man) man.addEventListener("click", async () => { evManage = !evManage; evSel = null; if (!evManage) await flushGallery(); showEvent(E, true); });
+    const gal = stepsEl.querySelector(".gal");
+    if (gal) gal.addEventListener("click", e => { const g = e.target.closest(".gi"); if (!g) return;
+      if (evManage) { evSel = evSel === g.dataset.gid ? null : g.dataset.gid; showEvent(E, true); return; }
+      openLbFrom(gal, g); });
+    if (evManage) {
+      const cur = () => { const L = list(); return [L, L.findIndex(x => x.id === evSel)]; };
+      const au = $("#ev-au"); if (au) au.addEventListener("input", () => { const [L, i] = cur(); if (i < 0) return; L[i].author = au.value.trim(); saveGallery(E, L);
+        const n = gal.querySelector(`.gi[data-gid="${CSS.escape(evSel)}"]`); if (n) { let c = n.querySelector(".bcr"); if (L[i].author) { if (!c) { c = document.createElement("span"); c.className = "bcr"; n.appendChild(c); } c.textContent = "fot. " + L[i].author; } else if (c) c.remove(); } });
+      const cc = $("#ev-c"); if (cc) cc.addEventListener("change", () => { const [L, i] = cur(); if (i < 0) return;
+        if (cc.checked && !authorOf(E, L[i])) { cc.checked = false; evStatus("Najpierw wpisz autora — zdjęcie bez autora nie może wziąć udziału w konkursie."); return; }
+        if (cc.checked) L[i].contest = true; else delete L[i].contest; saveGallery(E, L); showEvent(E, true); });
+      stepsEl.querySelectorAll("[data-ea]").forEach(b => b.addEventListener("click", () => { const [L, i] = cur(); if (i < 0) return; const a = b.dataset.ea;
+        if (a === "first") L.unshift(L.splice(i, 1)[0]);
+        if (a === "up" && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
+        if (a === "down" && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
+        if (a === "del") { L.splice(i, 1); evSel = null; }
+        saveGallery(E, L); showEvent(E, true); }));
+      const mv = $("#ev-mv"); if (mv) mv.addEventListener("change", async () => { const T = allEv().find(x => x.id === mv.value), [L, i] = cur(); mv.value = ""; if (!T || i < 0) return;
+        const moving = L[i], tid = boardId(T, EKEY), TL = galItems(T);
+        try { evStatus("Przenoszę…"); if (!TL.some(x => x.id === moving.id)) { const out = [...TL, moving].map((x, k) => ({...x, x: 0, y: 0, w: 0.3, h: +Math.min(1.5, 0.3 * (x.ar || 0.75)).toFixed(4), z: k + 1}));
+            await db.doc("canvas/" + tid).set({v: 2, h: 1, kind: "gallery", items: out, updated: new Date().toISOString(), by: uid || null}); CANVAS[tid] = {v: 2, h: 1, kind: "gallery", items: out}; }
+          L.splice(i, 1); evSel = null; await saveGallery(E, L, true); evStatus("Przeniesiono do: " + vt(T)); showEvent(E, true); }
+        catch (e) { evStatus("Nie udało się przenieść — zdjęcie zostaje tutaj."); } });
+    }
+    // admin: photos waiting in the queue for this event
+    const addFromQueue = async ids => { const L = list(), have = new Set(L.map(x => x.id));
+      for (const qid of ids) { const q = SUBS.find(x => x.id === qid); if (!q || have.has(qid)) continue; have.add(qid);
+        const ar = await new Promise(ok => { const im = new Image(); im.onload = () => ok(im.naturalHeight / im.naturalWidth || 0.75); im.onerror = () => ok(0.75); im.src = "/_blob/" + qid; });
+        L.push(newGalItem(qid, ar, q.author, q.contest)); }
+      await saveGallery(E, L, true); showEvent(E, true); };
+    stepsEl.querySelectorAll(".evq [data-q]").forEach(b => b.addEventListener("click", () => { b.disabled = true; addFromQueue([b.dataset.q]); }));
+    const qa = $("#ev-qall"); if (qa) qa.addEventListener("click", () => { qa.disabled = true; addFromQueue(pend.map(x => x.id)); });
+  };
+  // event page "Dodaj zdjęcia" for admins and in open mode: straight into the gallery
+  const uploadToGallery = async (E, files, author, contest, st, bar) => {
+    const L = evDraft && evDraft.E.id === E.id ? evDraft.items : galItems(E).map(x => ({...x})); let n = 0;
+    for (let i = 0; i < files.length; i++) { st(`Wysyłam ${i + 1} z ${files.length}…`); if (bar) bar(i / files.length);
+      try { const blob = await shrink(files[i]), bmp = await createImageBitmap(blob).catch(() => null), r = await assets.upload(blob);
+        if (!L.some(x => x.id === r.id)) { L.push(newGalItem(r.id, bmp ? bmp.height / bmp.width : 0.75, author, contest)); n++; } }
+      catch (err) { st(err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane." : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + files[i].name : err.status === 413 ? `Plik większy niż ${MAX_MB} MB: ` + files[i].name : "Nie udało się wysłać: " + files[i].name); } }
+    if (n) await saveGallery(E, L, true); return n; };
+
+  // ---- photo contest: photos flagged contest:true on any board or gallery; admins give awards (site/contest {awards: {id: "best"|"honor"}}) ----
+  const contestEntries = () => { const out = [], seen = new Set();
+    for (const [bid, b] of Object.entries(CANVAS)) { const [vid, key] = keyOfBoard(bid), V = ENT(vid);
+      for (const it of b.items || []) if (it && it.contest && !seen.has(it.id)) { seen.add(it.id); out.push({...it, author: V ? authorOf(V, it) : it.author || "", V, key}); } }
+    return out.sort((a, b) => (AWARDS[b.id] === "best") - (AWARDS[a.id] === "best") || (!!AWARDS[b.id]) - (!!AWARDS[a.id]) || String(b.t || "").localeCompare(String(a.t || ""))); };
+  const contestPending = () => SUBS.filter(s => s.contest && !REJECTED.includes(s.id) && !BIN.some(b => b.id === s.id) && !onSomeBoard(s.id));
+  const whereOf = x => x.V ? (x.V.general ? etName(x.V.type) : x.V.isEvent ? vt(x.V) : vt(x.V) + " · " + keyLabel(x.V, x.key)) : "";
+  const contestHtml = admin => { const E = contestEntries(), wins = E.filter(x => AWARDS[x.id]);
+    const extra = x => `<span class="gwhere">${esc(whereOf(x))}</span>${admin ? `<select class="awsel" data-aw="${esc(x.id)}" aria-label="Nagroda dla zdjęcia"><option value="">bez nagrody</option>${Object.entries(AWARD).map(([k, v]) => `<option value="${k}"${AWARDS[x.id] === k ? " selected" : ""}>${v}</option>`).join("")}</select>` : ""}`;
+    return `${wins.length ? `<h2 class="sec">Nagrodzone</h2>${galHtml(null, wins, {extra, h: 300})}` : ""}
+      <h2 class="sec">${E.length ? `Zgłoszone zdjęcia (${E.length})` : "Zgłoszone zdjęcia"}</h2>${galHtml(null, E, {extra, empty: "Nikt jeszcze nie zgłosił zdjęcia. Dodając zdjęcia, zaznacz „Chcę wziąć udział w konkursie”."})}`; };
+  const wireContest = root => {
+    root.querySelectorAll(".gal").forEach(g => g.addEventListener("click", e => { if (e.target.closest("select")) return; const gi = e.target.closest(".gi"); if (gi) openLbFrom(g, gi); }));
+    root.querySelectorAll("[data-aw]").forEach(s => s.addEventListener("change", async () => { const n = {...AWARDS}; if (s.value) n[s.dataset.aw] = s.value; else delete n[s.dataset.aw];
+      try { await db.doc("site/contest").set({awards: n, updated: new Date().toISOString()}); AWARDS = n; if (mode === "contest") showContest(); else renderContestAdmin(); }
+      catch (e) { s.value = AWARDS[s.dataset.aw] || ""; } })); };
+  const showContest = () => {
+    mode = "contest"; stopStory(); navMode("events"); setNoMap(true); homebtn.textContent = "← Strona główna"; homebtn.dataset.to = "";
+    stepsEl.innerHTML = `<section class="step evpage contest"><div class="kick">${esc(TEXTS.title || "AKŻ AGH")}</div><h1>Konkurs fotograficzny</h1>
+      <p class="sub">${esc(TEXTS.contest || "Zdjęcia z rejsów i wydarzeń klubowych, których autorzy zgłosili je do konkursu. Najlepsze dostaną nagrodę.")}</p>
+      <p class="hint2">Aby zgłosić zdjęcie, dodaj je przy rejsie albo wydarzeniu i zaznacz „Chcę wziąć udział w konkursie”. Zdjęcie trafi tu, gdy administrator umieści je na stronie.</p>
+      ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-tec="1">Edytuj opis konkursu</button></div>` : ""}
+      ${contestHtml(editOn())}</section>`;
+    wireContest(stepsEl); scrollTo(0, 0);
+  };
+  const renderContestAdmin = () => { const el = $("#a-contest"); if (!el) return; const P = contestPending();
+    el.innerHTML = `<p class="hint2">Zdjęcia trafiają do konkursu, gdy autor zaznaczy to przy dodawaniu (albo administrator przy zdjęciu w edytorze) i zdjęcie jest na stronie.
+      ${P.length ? ` <b>${nZdj(P.length)} ${plural(P.length, "zgłoszone czeka", "zgłoszone czekają", "zgłoszonych czeka")} na wybór</b> — znajdziesz je w zakładce „Zdjęcia”, oznaczone „konkurs”.` : ""}
+      <a href="#konkurs">Publiczna strona konkursu</a></p>${contestHtml(true)}`;
+    wireContest(el); syncTabs(); };
+
+  // ---- lightbox with previous / next over the photos of one board or gallery ----
+  let lbList = [], lbIdx = 0;
+  const lbShow = () => { const x = lbList[lbIdx]; if (!x) return; lbi.src = x.src; $("#lbc").textContent = x.credit ? "fot. " + x.credit : "";
+    $("#lbp").hidden = $("#lbn").hidden = lbList.length < 2; };
+  const openLbFrom = (container, el) => { const els = [...container.querySelectorAll("img")];
+    lbList = els.map(im => ({src: im.src, credit: im.dataset.credit || ""})); lbIdx = Math.max(0, els.indexOf(el.querySelector("img"))); lbShow(); lb.classList.add("open"); $("#lbx").focus(); };
+  const lbStep = d => { if (lbList.length < 2) return; lbIdx = (lbIdx + d + lbList.length) % lbList.length; lbShow(); };
+  $("#lbp").addEventListener("click", e => { e.stopPropagation(); lbStep(-1); }); $("#lbn").addEventListener("click", e => { e.stopPropagation(); lbStep(1); });
+  addEventListener("keydown", e => { if (!lb.classList.contains("open")) return; if (e.key === "ArrowLeft") { e.preventDefault(); e.stopImmediatePropagation(); lbStep(-1); } if (e.key === "ArrowRight") { e.preventDefault(); e.stopImmediatePropagation(); lbStep(1); } }, true);
+
+  // ---- admin: events ----
+  const evSlug = s => fold(s).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const openEventEditor = (E, typeKey) => {
+    const y = new Date().getFullYear();
+    openModal(`<h2>${E ? "Edytuj wydarzenie" : "Nowe wydarzenie"}</h2><form id="evf" class="form one" novalidate>
+      <label>Rodzaj<select id="ev-t">${ETYPES.map(x => `<option value="${x.key}"${(E ? E.type : typeKey) === x.key ? " selected" : ""}>${esc(etName(x.key))}</option>`).join("")}</select></label>
+      <label>Nazwa <span class="opt">(opcjonalnie — domyślnie rodzaj i rok, np. „WRM ${y}”)</span><input id="ev-n" maxlength="100" value="${E ? esc(E.name) : ""}"></label>
+      <div class="row2"><label>Od<input id="ev-a" type="date" value="${E && E.start ? E.start.slice(0, 10) : ""}"></label><label>Do <span class="opt">(opcjonalnie)</span><input id="ev-b" type="date" value="${E && E.end ? E.end.slice(0, 10) : ""}"></label></div>
+      <label>Miejsce <span class="opt">(opcjonalnie)</span><input id="ev-p" maxlength="100" value="${E ? esc(E.place) : ""}"></label>
+      <label>Opis <span class="opt">(opcjonalnie)</span><textarea id="ev-d" rows="3" maxlength="2000">${E ? esc(E.desc) : ""}</textarea></label>
+      <div class="row"><button type="submit" class="btn">${E ? "Zapisz" : "Dodaj wydarzenie"}</button><button type="button" class="btn ghost" data-mclose>Anuluj</button><span class="hint2" id="evf-s" role="status"></span></div>
+      ${E ? `<details class="danger"><summary>Strefa niebezpieczna</summary><p class="hint2">Usunięcie wydarzenia przenosi jego zdjęcia do kosza (można je stamtąd przywrócić do innego miejsca).</p>
+        <button type="button" class="btn danger sm" id="ev-del">Usuń wydarzenie</button></details>` : ""}</form>`);
+    $("#evf").addEventListener("submit", async e => { e.preventDefault(); const st = $("#evf-s");
+      const type = $("#ev-t").value, a = $("#ev-a").value, b = $("#ev-b").value;
+      if (!a) { st.textContent = "Podaj datę rozpoczęcia."; return; } if (b && b < a) { st.textContent = "Data końca jest wcześniejsza niż początku."; return; }
+      const name = $("#ev-n").value.trim() || `${etName(type)} ${a.slice(0, 4)}`;
+      let id = E ? E.id : "ev-" + evSlug(name.includes(a.slice(0, 4)) ? name : name + " " + a.slice(0, 4));
+      if (!E) { let k = 2, base = id; while (EVT.some(x => x.id === id) || VOY.some(x => x.id === id)) id = base + "-" + k++; }
+      const doc = {type, name, start: a, end: b || null, place: $("#ev-p").value.trim(), desc: $("#ev-d").value.trim(), created: E ? E.created || null : new Date().toISOString()};
+      try { await db.doc("events/" + id).set(doc); const n = normE(id, doc), i = EVT.findIndex(x => x.id === id); if (i >= 0) EVT[i] = n; else EVT.push(n); sortEvt();
+        closeModal(); if (mode === "admin") renderEvents(); else if (!E) location.hash = "wydarzenie-" + id; else routeTo(); }
+      catch (err) { st.textContent = "Nie udało się zapisać — spróbuj ponownie."; } });
+    const del = $("#ev-del"); if (del) { let arm = false; del.addEventListener("click", async () => {
+      if (!arm) { arm = true; del.textContent = "Na pewno? Kliknij jeszcze raz"; setTimeout(() => { arm = false; if (del.isConnected) del.textContent = "Usuń wydarzenie"; }, 5000); return; }
+      del.disabled = true;
+      try { const cid = boardId(E, EKEY); if (CANVAS[cid]) { await db.doc("canvas/" + cid).delete(); delete CANVAS[cid]; }
+        await db.doc("events/" + E.id).delete(); EVT = EVT.filter(x => x.id !== E.id); closeModal(); if (mode === "admin") renderEvents(); else location.hash = "wydarzenia-" + E.type; }
+      catch (err) { del.disabled = false; $("#evf-s").textContent = "Nie udało się usunąć — spróbuj ponownie."; } }); }
+  };
+  const renderEvents = () => { const el = $("#a-events"); if (!el) return;
+    el.innerHTML = `<div class="row"><button type="button" class="btn sm" id="ev-new">Dodaj wydarzenie</button><span class="hint2">${EVT.length} ${plural(EVT.length, "wydarzenie", "wydarzenia", "wydarzeń")}</span></div>
+      ${ETYPES.map(x => { const Es = evsOf(x.key); return `<details class="agroup"${Es.length ? "" : ""}><summary><b>${esc(etName(x.key))}</b><span class="cnt">${Es.length}</span></summary>
+        ${Es.length ? `<ul class="alist">${Es.map(E => `<li><a href="#wydarzenie-${encodeURIComponent(E.id)}">${esc(vt(E))}</a><span class="hint2">${esc([dates(E), E.place].filter(Boolean).join(" · "))} · ${nZdj(galItems(E).length)}${pendingFor(E).length ? ` · <b>${pendingFor(E).length} czeka</b>` : ""}</span>
+          <button type="button" class="link" data-eved="${esc(E.id)}">edytuj</button></li>`).join("")}</ul>` : `<p class="hint2">Brak edycji.</p>`}
+        <p class="hint2"><a href="#wydarzenie-typ-${x.key}">Inne zdjęcia (wspólna galeria)</a> · ${nZdj(galItems(typeEv(x.key)).length)}</p>
+        <button type="button" class="link" data-evnew="${x.key}">+ dodaj edycję ${esc(etName(x.key))}</button></details>`; }).join("")}`;
+    $("#ev-new").addEventListener("click", () => openEventEditor(null, "wrm"));
+    el.querySelectorAll("[data-evnew]").forEach(b => b.addEventListener("click", () => openEventEditor(null, b.dataset.evnew)));
+    el.querySelectorAll("[data-eved]").forEach(b => b.addEventListener("click", () => openEventEditor(EVT.find(x => x.id === b.dataset.eved))));
+  };
+  const openEtypeText = k => { const T = (TEXTS.etypes || {})[k] || {};
+    openModal(`<h2>${esc(etName(k))}</h2><div class="form one"><label>Nazwa<input id="et-n" maxlength="60" value="${esc(T.name || etName(k))}"></label>
+      <label>Opis<textarea id="et-d" rows="4">${esc(T.desc || "")}</textarea></label>
+      <div class="row"><button type="button" class="btn" id="et-save">Zapisz</button><button type="button" class="btn ghost" data-mclose>Anuluj</button><span class="hint2" id="et-st" role="status"></span></div></div>`);
+    $("#et-save").addEventListener("click", async () => { const n = JSON.parse(JSON.stringify(TEXTS || {})); n.etypes = n.etypes || {}; n.etypes[k] = {name: $("#et-n").value.trim(), desc: $("#et-d").value.trim()};
+      try { await db.doc("site/texts").set(n); TEXTS = n; closeModal(); routeTo(); } catch (e) { $("#et-st").textContent = "Nie udało się zapisać."; } }); };
+  const openContestText = () => {
+    openModal(`<h2>Konkurs fotograficzny</h2><div class="form one"><label>Opis konkursu<textarea id="ct-d" rows="5">${esc(TEXTS.contest || "")}</textarea></label>
+      <div class="row"><button type="button" class="btn" id="ct-save">Zapisz</button><button type="button" class="btn ghost" data-mclose>Anuluj</button><span class="hint2" id="ct-st" role="status"></span></div></div>`);
+    $("#ct-save").addEventListener("click", async () => { const n = JSON.parse(JSON.stringify(TEXTS || {})); n.contest = $("#ct-d").value.trim();
+      try { await db.doc("site/texts").set(n); TEXTS = n; closeModal(); routeTo(); } catch (e) { $("#ct-st").textContent = "Nie udało się zapisać."; } }); };
+  stepsEl.addEventListener("click", e => {
+    const ed = e.target.closest("[data-eved]"); if (ed && !ed.closest("#a-events")) { const E = EVT.find(x => x.id === ed.dataset.eved); if (E) openEventEditor(E); }
+    const tt = e.target.closest("[data-tet]"); if (tt) openEtypeText(tt.dataset.tet);
+    if (e.target.closest("[data-tec]")) openContestText();
+    const at = e.target.closest("[data-atab]"); if (at) { try { sessionStorage.setItem("akz-atab", at.dataset.atab); } catch (err) {} if (at.dataset.newtype) pendingNewType = at.dataset.newtype; }
+  });
+  let pendingNewType = null;
 
   // re-render the current view, keeping the current slide
   const rerender = (keep = true) => {
@@ -1616,7 +1937,7 @@ KYVELI	49	209,4	7"></textarea>
   const readCol = col => new Promise(ok => { let done = false, un = null;
     un = db.collection(col).onSnapshot(sn => { if (done) return; done = true; ok(sn.docs.map(d => [col + "/" + d.id, d.data()])); try { un && un(); } catch (e) {} }, () => { if (!done) { done = true; ok([]); } }); });
   const buildBackup = async progress => {
-    const docs = Object.fromEntries((await Promise.all(["voyages", "meta", "site", "review", "submissions", "canvas", "ports"].map(readCol))).flat());
+    const docs = Object.fromEntries((await Promise.all(["voyages", "meta", "site", "review", "submissions", "canvas", "ports", "events"].map(readCol))).flat());
     const ids = new Set();
     for (const [k, d] of Object.entries(docs)) { if (k.startsWith("meta/")) { Object.values(d.slides || {}).forEach(c => (c.photos || []).forEach(i => ids.add(i)));
         Object.values(d.photos || {}).flat().forEach(i => ids.add(i)); if (d.cover) ids.add(d.cover); }
@@ -1627,14 +1948,14 @@ KYVELI	49	209,4	7"></textarea>
     return JSON.stringify({format: "akz-backup", from: "claude.ai", at: new Date().toISOString(), docs, blobs}); };
   // ---- what visitors and admins uploaded, and where: review-queue uploads and photos placed on slide boards ----
   let pendingSlide = null;
-  const showSlide = (vid, key) => { pendingSlide = key; if (location.hash === "#" + vid) routeTo(); else location.hash = vid; };
+  const showSlide = (vid, key) => { if (EVT.some(x => x.id === vid) || /^typ-/.test(vid)) { location.hash = "wydarzenie-" + vid; return; } pendingSlide = key; if (location.hash === "#" + vid) routeTo(); else location.hash = vid; };
   const seenAt = () => { try { return localStorage.getItem("akz-seen") || ""; } catch (e) { return ""; } };
-  const slideKeys = V => ["hero", ...V.legs.flatMap((L, li) => ["leg:" + li, ...((L.routes && L.routes[0] && L.routes[0].hops) || []).map((h, hi) => `hop:${li}:${hi}`)]), "log"];
+  const slideKeys = V => V.isEvent ? [EKEY] : ["hero", ...V.legs.flatMap((L, li) => ["leg:" + li, ...((L.routes && L.routes[0] && L.routes[0].hops) || []).map((h, hi) => `hop:${li}:${hi}`)]), "log"];
   const keyOfBoard = bid => { const i = bid.indexOf("__"); return [bid.slice(0, i), bid.slice(i + 2).replace(/-/g, ":")]; };
   const activity = () => {
     const ev = [], inQueue = new Set(SUBS.map(x => x.id));
     for (const x of SUBS) ev.push({t: x.ts || "", v: x.v, key: x.key, who: x.author || "", id: x.id, kind: "queue",
-      state: REJECTED.includes(x.id) ? "odrzucone" : VOY.some(V => V.id === x.v && usedPhotos(V).has(x.id)) ? "wybrane" : "czeka na wybór"});
+      state: REJECTED.includes(x.id) ? "odrzucone" : ENT(x.v) && usedPhotos(ENT(x.v)).has(x.id) ? "wybrane" : "czeka na wybór"});
     for (const [bid, b] of Object.entries(CANVAS)) { const [v, key] = keyOfBoard(bid);
       for (const it of b.items || []) if (!inQueue.has(it.id)) ev.push({t: it.t || b.updated || "", v, key, who: it.author || "", id: it.id, kind: "board", state: "na slajdzie"}); }
     for (const x of Object.values(PORTFIX)) { const V = VOY.find(v => v.portsOrig && v.portsOrig[x.name]);
@@ -1655,34 +1976,36 @@ KYVELI	49	209,4	7"></textarea>
     const seen = seenAt(), all = activity(), fresh = all.filter(g => g.items.some(e => e.t > seen));
     const n = fresh.reduce((k, g) => k + g.items.filter(e => e.t > seen).length, 0), slides = new Set(fresh.map(g => g.v + g.key)).size;
     const when = t => t ? new Date(t).toLocaleString("pl", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
-    const row = g => { const V = VOY.find(x => x.id === g.v), isNew = g.items.some(e => e.t > seen);
+    const row = g => { const V = ENT(g.v), isNew = g.items.some(e => e.t > seen);
       if (g.kind === "port") return `<li class="${isNew ? "new" : ""}"><div class="nthumbs"><span class="npin" aria-hidden="true"></span></div>
         <div class="ntxt"><b>${g.items.length} ${plural(g.items.length, "port przesunięty", "porty przesunięte", "portów przesuniętych")}</b>
           <span>${esc(g.items.map(e => e.name).join(", "))}</span><small>${when(g.t)} · nowe położenie widać we wszystkich wyprawach z tym portem</small></div>
         ${V ? `<button type="button" class="btn ghost sm" data-show="${esc(g.v)}|hero">Pokaż</button>` : ""}</li>`;
       return `<li class="${isNew ? "new" : ""}"><div class="nthumbs">${g.items.slice(0, 4).map(e => `<img src="/_blob/${esc(e.id)}" alt="" loading="lazy">`).join("")}</div>
         <div class="ntxt"><b>${g.items.length} ${plural(g.items.length, "zdjęcie", "zdjęcia", "zdjęć")}</b> · ${g.who ? "fot. " + esc(g.who) : "bez autora"}
-          <span>${V ? esc(vt(V)) + " · " + esc(keyLabel(V, g.key)) : "wyprawa usunięta"}</span>
-          <small>${when(g.t)} · ${g.kind === "board" ? "ułożone od razu na slajdzie (tryb otwarty)" : g.state}</small></div>
+          <span>${V ? esc(vt(V)) + " · " + esc(keyLabel(V, g.key)) : "wyprawa lub wydarzenie usunięte"}</span>
+          <small>${when(g.t)} · ${g.kind === "board" ? (V && V.isEvent ? "dodane od razu do galerii" : "ułożone od razu na slajdzie (tryb otwarty)") : g.state}</small></div>
         ${V ? `<button type="button" class="btn ghost sm" data-show="${esc(g.v)}|${esc(g.key)}">Pokaż</button>` : ""}</li>`; };
     el.innerHTML = !all.length ? "" : `<div class="nhead">${n ? `<b>Nowe od ostatniej wizyty: ${n} ${plural(n, "zdjęcie", "zdjęcia", "zdjęć")} na ${slides} ${plural(slides, "slajdzie", "slajdach", "slajdach")}</b>
         <button type="button" class="btn ghost sm" id="n-seen">Oznacz jako przejrzane</button>` : `<span>Brak nowych zdjęć od ostatniej wizyty.</span>`}</div>
       <ul class="nlist">${(n ? fresh : all.slice(0, 5)).slice(0, 30).map(row).join("")}</ul>
       ${!n && all.length > 5 ? `<details><summary>Starsze (${all.length - 5})</summary><ul class="nlist">${all.slice(5, 60).map(row).join("")}</ul></details>` : ""}`;
     const ms = el.querySelector("#n-seen"); if (ms) ms.addEventListener("click", () => { try { localStorage.setItem("akz-seen", new Date().toISOString()); } catch (e) {} renderNews(); });
+    syncTabs();
     el.querySelectorAll("[data-show]").forEach(b => b.addEventListener("click", () => { const [v, k] = b.dataset.show.split("|"); showSlide(v, k); }));
   };
   const renderOpen = () => { const el = $("#op-s"); if (!el) return;
     el.innerHTML = openNow() ? `<b class="ok">Włączony do ${new Date(OPEN_UNTIL).toLocaleString("pl", {dateStyle: "long", timeStyle: "short"})}.</b> Każdy odwiedzający może dodawać zdjęcia i od razu układać je na slajdach, bez akceptacji. Wyłączy się sam.`
       : "Wyłączony. Zdjęcia od odwiedzających trafiają do kolejki i czekają na wybór administratora. Włącz na czas wydarzenia, np. prezentacji, żeby wszyscy mogli od razu dodawać i układać zdjęcia."; };
-  let subsOn = false, BIN = [];
+  let subsOn = false, BIN = [], evLoaded = false;
   const startSubs = () => { if (subsOn || !db) return; subsOn = true;
     if (SELF) db.collection("bin").onSnapshot(sn => { BIN = sn.docs.map(x => x.data()).filter(x => x && x.id); if (mode === "admin") renderBin(); }, () => {});
     db.collection("submissions").onSnapshot(sn => { SUBS = sn.docs.flatMap(x => (x.data().items || []).map(it => ({...it, by: x.id}))); if (mode === "admin") { renderQueue(); renderBin(); renderNews(); } else syncBadge(); }, () => {}); };
   // saved data arrived or changed: redraw what is on screen (an open voyage keeps its slide; a running presentation only on first load)
   let seenData = 0;
+  const NOMAP = ["landing", "events", "etype", "contest"];
   const refresh = () => { rebuild(); seenData++;
-    if (mode === "home" || mode === "series") routeTo(); else if (mode === "admin") { renderList(); renderQueue(); }
+    if (mode === "home" || mode === "series" || NOMAP.includes(mode)) routeTo(); else if (mode === "admin") { renderList(); renderQueue(); }
     else if (mode === "archive" && modal.hidden) rerender(true);
     else if (mode === "present" && seenData <= 2) rerender(true); };
   map.on("load", async () => {
@@ -1694,18 +2017,22 @@ KYVELI	49	209,4	7"></textarea>
     if (!canEditor && adminLogin) setSession(null);
     if (SELF && canEditor && !adminLogin) try { setSession((await u.me()).login); } catch (e) {}
     syncMenu();
-    if (mode === "home") showHome(); else navMode(mode === "admin" ? "admin" : mode === "series" ? "series" : "story");
+    if (mode === "home" || NOMAP.includes(mode) || mode === "event") routeTo(); else navMode(mode === "admin" ? "admin" : mode === "series" ? "series" : "story");
     if (location.hash === "#admin" && mode !== "admin") { if (adminOn()) showAdmin(); }
     else if (adminOn() && (mode === "archive" || mode === "home" || mode === "series")) rerender();
     if (!db) return;
-    db.doc("site/texts").onSnapshot(sn => { TEXTS = sn.exists ? sn.data() : {}; if (mode === "home" || mode === "series") routeTo(); }, () => {});
-    db.collection("canvas").onSnapshot(sn => { CANVAS = {}; sn.docs.forEach(x => { CANVAS[x.id] = x.data(); }); if (mode === "admin") renderNews(); else syncBadge();
-      if (mode === "archive" && !boardEditing && modal.hidden) rerender(true); }, () => {});
+    db.doc("site/texts").onSnapshot(sn => { TEXTS = sn.exists ? sn.data() : {}; if (mode === "home" || mode === "series" || NOMAP.includes(mode)) routeTo(); }, () => {});
+    db.collection("events").onSnapshot(sn => { EVT = sn.docs.map(x => normE(x.id, x.data() || {})); sortEvt(); const first = !evLoaded; evLoaded = true;
+      if (mode === "admin") { renderEvents(); renderQueue(); } else if (NOMAP.includes(mode) || (mode === "event" && !evManage) || (first && /^#wydarzeni/.test(location.hash))) routeTo(); }, () => { evLoaded = true; });
+    db.doc("site/contest").onSnapshot(sn => { AWARDS = (sn.exists && sn.data().awards) || {}; if (mode === "contest") showContest(); else if (mode === "admin") renderContestAdmin(); }, () => {});
+    db.collection("canvas").onSnapshot(sn => { CANVAS = {}; sn.docs.forEach(x => { CANVAS[x.id] = x.data(); }); if (mode === "admin") { renderNews(); renderContestAdmin(); renderQueue(); } else syncBadge();
+      if (mode === "archive" && !boardEditing && modal.hidden) rerender(true);
+      if (modal.hidden && (NOMAP.includes(mode) || (mode === "event" && !evManage && !evDraft))) { const y = scrollY; routeTo(); if (mode === "event") scrollTo(0, y); } }, () => {});
     db.collection("ports").onSnapshot(sn => { PORTFIX = {};
       sn.docs.forEach(x => { const d = x.data(); if (d && d.name && isFinite(d.lon) && isFinite(d.lat) && (!PORTFIX[d.name] || String(d.t || "") > String(PORTFIX[d.name].t || ""))) PORTFIX[d.name] = d; });
       if (portEdit) { rebuild(); portEdit.sync(); } else if (mode === "admin") { rebuild(); renderList(); renderNews(); } else { refresh(); syncBadge(); } }, () => {});
     db.doc("site/open").onSnapshot(sn => { OPEN_UNTIL = sn.exists ? sn.data().until || null : null;
-      if (mode === "archive" && !boardEditing && modal.hidden) rerender(true); if (mode === "admin") renderOpen(); }, () => {});
+      if (mode === "archive" && !boardEditing && modal.hidden) rerender(true); if (mode === "event" && !evDraft && modal.hidden) routeTo(); if (mode === "admin") renderOpen(); }, () => {});
     db.doc("review/state").onSnapshot(sn => { REJECTED = sn.exists ? sn.data().rejected || [] : []; if (mode === "admin") { renderQueue(); renderBin(); } }, () => {});
     if (canEditor) startSubs();
     let first = true;

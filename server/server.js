@@ -107,7 +107,8 @@ const binDiff = (p, next, c) => { const prev = DB[p], before = prev ? boardIds(p
   return undo; };
 const undoAll = undo => { for (const [k, v] of undo.reverse()) { if (v === undefined) delete DB[k]; else DB[k] = v; } };
 // a slide board: {h, items: [{id, x, y, w, ar, z, rot, author, by}]}, photos must exist on the server
-const validBoard = d => typeof d.h === "number" && d.h > 0 && d.h <= 8 && Array.isArray(d.items) && d.items.length <= 80 &&
+const validBoard = d => typeof d.h === "number" && d.h > 0 && d.h <= 8 && Array.isArray(d.items) && d.items.length <= 600 &&   // a slide board, or an event gallery (many photos)
+ 
   d.items.every(it => it && /^[a-f0-9]{32}$/.test(it.id) && fs.existsSync(path.join(BLOBS, it.id)) &&
     ["x", "y", "w", "ar"].every(k => typeof it[k] === "number" && isFinite(it[k])) && it.w > 0 && it.w <= 1.5 &&
     (it.h == null || (typeof it.h === "number" && it.h > 0 && it.h <= 1.5)) &&

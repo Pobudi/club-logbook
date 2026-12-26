@@ -70,3 +70,16 @@ and run `./deploy/deploy.sh`. The admin panel shows the backup status.
 
 Restore: `git clone` the backup repo, `tar -cf kopia.tar db.json blobs`, then in the admin panel
 → Kopia zapasowa → "Wczytaj kopię z pliku…".
+
+## Photos on a separate data disk (recommended on a new VM)
+
+Terminating an instance can delete its boot disk; a separately attached block volume is never deleted with it.
+Attach a block volume to the VM (paravirtualized, device `/dev/oracleoci/oraclevdb`), then once:
+
+    sudo mkfs.ext4 -L akzdata /dev/oracleoci/oraclevdb          # only on a new, empty volume
+    sudo mkdir -p /mnt/akz-data
+    echo 'LABEL=akzdata /mnt/akz-data ext4 defaults,_netdev,nofail 0 2' | sudo tee -a /etc/fstab
+    sudo mount -a && sudo chown 1000:1000 /mnt/akz-data
+
+and put `AKZ_DATA=/mnt/akz-data` in `.env` before the first `docker compose up -d`.
+If the instance is ever lost: new VM, attach the same volume, mount it (skip `mkfs`!), same `.env`, `docker compose up -d`.

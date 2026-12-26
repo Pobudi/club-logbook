@@ -21,7 +21,9 @@ services:
       BACKUP_S3_SECRET: ${BACKUP_S3_SECRET:-}
       BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
     volumes:
-      - akz-data:/data
+      # Default: a Docker volume on the boot disk. On a VM with a separate data disk set
+      # AKZ_DATA=/mnt/akz-data in .env, so photos survive even if the instance is terminated.
+      - ${AKZ_DATA:-akz-data}:/data
 
 volumes:
   akz-data:

@@ -819,13 +819,15 @@ KYVELI	49	209,4	7"></textarea>
     document.querySelectorAll("[data-op]").forEach(b => b.addEventListener("click", async () => { const h = +b.dataset.op;
       try { await db.doc("site/open").set({until: h ? new Date(Date.now() + h * 3600e3).toISOString() : null, by: adminLogin || null}); OPEN_UNTIL = h ? new Date(Date.now() + h * 3600e3).toISOString() : null; renderOpen(); }
       catch (e) { $("#op-s").textContent = "Nie udało się zmienić — spróbuj ponownie."; } }));
+    const bkLine = (b, name) => !b ? "" : !b.enabled ? `<br>${name}: wyłączona.` : `<br>${name} (${esc(b.target || b.repo || "")}): ${nZdj(b.photos)}` +
+      (b.queued ? `, ${b.queued} w kolejce` : ", wszystkie wysłane") + (b.lastError ? ` · <b class="warn">ostatnia próba nieudana: ${esc(b.lastError)}</b>` : b.lastOk ? ` · ostatnio ${new Date(b.lastOk).toLocaleString("pl")}` : "") +
+      (b.lastDaily ? ` · kopia danych z ${b.lastDaily}` : "");
     if (SELF) window.claude.me().then(m => { const d = m.disk, el = $("#disk"); if (!d || !el) return;
       const gb = b => (b / 1073741824).toLocaleString("pl", {maximumFractionDigits: 1}) + " GB", mb = b => Math.round(b / 1048576) + " MB";
       const low = d.free < d.reserve + 1073741824;
       el.innerHTML = `Wolne ${gb(d.free)} z ${gb(d.total)} · zdjęcia zajmują ${mb(d.photos)}.` +
-        (m.backup && m.backup.enabled ? `<br>Kopia na GitHubie (${esc(m.backup.repo)}): ${m.backup.photos} ${plural(m.backup.photos, "zdjęcie", "zdjęcia", "zdjęć")}` +
-          (m.backup.queued ? `, ${m.backup.queued} w kolejce` : "") + (m.backup.lastError ? ` · <b class="warn">ostatnia próba nieudana: ${esc(m.backup.lastError)}</b>` : m.backup.lastOk ? ` · ostatnio ${new Date(m.backup.lastOk).toLocaleString("pl")}` : "")
-          : "<br>Kopia na GitHubie: wyłączona.") +
+        bkLine(m.backup && m.backup.s3, "Kopia w chmurze (bucket)") + bkLine(m.backup && m.backup.github, "Kopia na GitHubie") +
+        (!(m.backup && ((m.backup.s3 || {}).enabled || (m.backup.github || {}).enabled)) ? ` <b class="warn">Żadna kopia poza serwerem nie jest włączona — zdjęcia są tylko na tym dysku.</b>` : "") +
         (low ? ` <b class="warn">Zostało mało miejsca — poniżej ${mb(d.reserve)} serwer przestanie przyjmować zdjęcia i zmiany. Zwolnij miejsce na dysku albo go powiększ.</b>` : "");
     }).catch(() => {});
     const bkSend = async (body, type) => { const st = $("#bk-s"); st.textContent = "Wczytuję kopię…";

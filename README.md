@@ -22,6 +22,37 @@ Environment: ADMIN_LOGIN / ADMIN_PASSWORD (only used while there is no admin acc
 TRUST_PROXY=1 (behind an HTTPS reverse proxy), MAX_UPLOAD_MB (50, per photo; nginx is set to 55m by the deploy), UPLOADS_PER_DAY
 per visitor IP (300), SESSION_HOURS (72).
 
+## Off-site backup to a bucket (recommended)
+
+Every uploaded photo is copied to an S3-compatible bucket right after upload; `db.json` (texts, layouts,
+settings, accounts) at most every 10 minutes after a change, plus one dated copy a day (`db/YYYY-MM-DD.json`,
+the newest 60 kept). Photos that can't be sent wait in `/data/s3-backup-queue.json`; on start and once a day
+the bucket is compared with the disk and anything missing is sent again. Photos deleted for good on the site
+stay in the bucket. Works with Oracle Object Storage (Always Free), Cloudflare R2, Backblaze B2 or AWS S3.
+
+Oracle Object Storage setup (Console):
+1. Storage → Buckets → Create bucket `akz-backup` (Standard tier). Optionally turn on Object Versioning.
+2. Profile → your user → Customer secret keys → Generate secret key. Copy the secret (shown once) and the Access key.
+3. The endpoint is `https://<namespace>.compat.objectstorage.<region>.oraclecloud.com`
+   (namespace: Profile → Tenancy; region e.g. `eu-frankfurt-1`).
+4. On the VM, in `.env` next to `docker-compose.yml`:
+
+       BACKUP_S3_ENDPOINT=https://<namespace>.compat.objectstorage.<region>.oraclecloud.com
+       BACKUP_S3_REGION=<region>
+       BACKUP_S3_BUCKET=akz-backup
+       BACKUP_S3_KEY=<access key>
+       BACKUP_S3_SECRET=<secret key>
+
+   then `sudo docker compose up -d`. The admin panel (Ustawienia) shows how many photos are in the bucket.
+
+Restore onto a new server (same `.env`, empty data volume), before the first start:
+
+    sudo docker compose run --rm akz node /app/restore-s3.js /data
+    sudo docker compose up -d
+
+It downloads `db.json` and every photo; running it again only fetches what is missing.
+`--date YYYY-MM-DD --force` restores that day's copy of the data instead of the newest.
+
 ## Off-site backup to GitHub
 
 Every uploaded photo is copied to a private GitHub repo right after upload, and the data file

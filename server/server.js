@@ -21,7 +21,10 @@ let DB = {};
 try { DB = JSON.parse(fs.readFileSync(DBF, "utf8")); }
 catch (e) { if (e.code !== "ENOENT") { console.error("db.json is unreadable — refusing to start so nothing gets overwritten:", e.message); process.exit(1); } }
 
-const backup = require("./github-backup.js")({DATA, BLOBS, DBF});
+// off-site copies: a private GitHub repo and/or an S3-compatible bucket, each switched on by its own settings
+const backups = {github: require("./github-backup.js")({DATA, BLOBS, DBF}), s3: require("./s3-backup.js")({DATA, BLOBS, DBF})};
+const backup = {photo: id => Object.values(backups).forEach(b => b.photo(id)), data: () => Object.values(backups).forEach(b => b.data()),
+  get status() { return Object.fromEntries(Object.entries(backups).map(([k, b]) => [k, b.status])); }};
 
 // ---------- disk space: refuse a write rather than lose it ----------
 const diskFree = () => { try { const s = fs.statfsSync(DATA); return {free: s.bavail * s.bsize, total: s.blocks * s.bsize}; } catch (e) { return {free: Infinity, total: 0}; } };

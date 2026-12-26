@@ -14,6 +14,12 @@ services:
       # Off-site backup of every photo and the data file to a private GitHub repo (optional, see README).
       GITHUB_BACKUP_REPO: ${GITHUB_BACKUP_REPO:-}
       GITHUB_BACKUP_TOKEN: ${GITHUB_BACKUP_TOKEN:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_KEY: ${BACKUP_S3_KEY:-}
+      BACKUP_S3_SECRET: ${BACKUP_S3_SECRET:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
     volumes:
       - akz-data:/data
 

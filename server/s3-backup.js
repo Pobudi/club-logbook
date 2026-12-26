@@ -93,7 +93,7 @@ function s3Backup({DATA, BLOBS, DBF, log = console.log}) {
           if (state.daily !== today) { await S3.put(P + "db/" + today + ".json", buf, "application/json"); state.daily = today; saveS(); status.lastDaily = today; await prune(); } }
         catch (e) { dbDirty = true; throw e; }
         status.dbPending = false; status.lastOk = new Date().toISOString(); status.lastError = null; }
-    } catch (e) { status.lastError = e.message; log("backup to bucket failed, will retry:", e.message); later(); }
+    } catch (e) { status.lastError = e.message; log(`backup to bucket ${status.target} failed, will retry:`, e.message); later(); }
     finally { busy = false; }
   };
   // keep the newest 60 daily copies of db.json
@@ -106,9 +106,12 @@ function s3Backup({DATA, BLOBS, DBF, log = console.log}) {
       const missing = fs.readdirSync(BLOBS).filter(f => /^[a-f0-9]{32}$/.test(f) && !queue.includes(f) && have.get(f) !== fs.statSync(path.join(BLOBS, f)).size);
       queue.push(...missing); saveQ(); status.photos = have.size; status.lastCheck = new Date().toISOString();
       log(`backup to bucket ${status.target}: ${have.size} photos there, ${queue.length} to send`);
-    } catch (e) { status.lastError = e.message; log("backup to bucket: can't reach it yet:", e.message); later(); }
+    } catch (e) { status.lastError = e.message; log(`backup to bucket ${status.target}: can't reach it yet:`, e.message);
+      // try the full comparison again later — otherwise photos already on the disk would wait for the daily check
+      clearTimeout(reconT); reconT = setTimeout(reconcile, RETRY); }
     pump();
   };
+  let reconT = null;
   reconcile(); setInterval(reconcile, 24 * 3600e3).unref();
   return {
     status,

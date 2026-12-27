@@ -362,7 +362,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     return imgTag(V, key, src, lazy ? 'loading="lazy" class="bg" ' : 'class="bg" ') + (by ? `<span class="credit">fot. ${esc(by)}</span>` : ""); };
   const tools = (V, key, upload = true) => mode === "present" ? "" : `<div class="stools">${upload && !editOn() && canArrange()
       ? `<button type="button" class="tbtn open" data-board="${esc(V.id)}|${key}">Dodaj i ułóż zdjęcia</button>`
-      : upload ? `<button type="button" class="tbtn" data-up="${esc(V.id)}|${key}">Dodaj zdjęcia</button>` : ""}${upload && editOn() ? `<button type="button" class="tbtn ed" data-board="${esc(V.id)}|${key}">Układaj zdjęcia</button>` : ""}${(key === "hero" || key.startsWith("leg:")) && canArrange() && Object.keys(V.ports || {}).length ? `<button type="button" class="tbtn${editOn() ? " ed" : " open"}" data-ports="${esc(V.id)}">Popraw porty</button>` : ""}${editOn() && key !== "log" ? `<button type="button" class="tbtn ed" data-ed="${esc(V.id)}|${key}">Edytuj</button>` : ""}</div>`;
+      : upload ? `<button type="button" class="tbtn up" data-up="${esc(V.id)}|${key}">📷 Dodaj zdjęcia</button>` : ""}${upload && editOn() ? `<button type="button" class="tbtn ed" data-board="${esc(V.id)}|${key}">Układaj zdjęcia</button>` : ""}${(key === "hero" || key.startsWith("leg:")) && canArrange() && Object.keys(V.ports || {}).length ? `<button type="button" class="tbtn${editOn() ? " ed" : " open"}" data-ports="${esc(V.id)}">Popraw porty</button>` : ""}${editOn() && key !== "log" ? `<button type="button" class="tbtn ed" data-ed="${esc(V.id)}|${key}">Edytuj</button>` : ""}</div>`;
 
   // ---- story ----
   let steps = [], secs = [], cur = -1, io = null, mode = "home";
@@ -573,7 +573,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     const pres = m === "story" && mode === "present"; $("#fsbtn").hidden = !pres; $("#cleanbtn").hidden = !pres;
     if (!pres) { document.body.classList.remove("clean", "peek"); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } };
   const stopStory = () => { closeSpot(); tocEl.hidden = true; clearTimeout(autoT); autoPaused = false; autobtn.hidden = true; if (typeof endPick === "function" && picking) endPick(); draftMarkers.forEach(m => m.remove()); draftMarkers = []; S = null; if (io) io.disconnect(); cancelAnimationFrame(anim); boat.remove(); cur = -1;
-    map.getSource("wake").setData(empty); map.getSource("plan").setData(empty); map.getSource("fleet").setData(empty); };
+    if (map.getSource("wake")) { map.getSource("wake").setData(empty); map.getSource("plan").setData(empty); map.getSource("fleet").setData(empty); } };
   const card = (v, i) => `<div class="vcard" data-i="${i}">
     <button type="button" class="vopen"><img src="${coverOf(v, VOY.indexOf(v))}" alt="">
     <span class="in"><span class="kick">${[dates(v), nRejs(v.legs.length), nJacht(v.boatTot.length)].filter(Boolean).join(" · ")}</span><h2>${esc(vt(v))}</h2>${v.sub ? `<p>${esc(v.sub)}</p>` : ""}${stats(fmt(v.totNm), fmt(v.totH))}</span></button></div>`;
@@ -1233,7 +1233,7 @@ KYVELI	49	209,4	7"></textarea>
   let modalClose = null;
   const openModal = (html, onClose) => { mBody.innerHTML = html; modal.hidden = false; modalClose = onClose || null;
     const f = mBody.querySelector("input:not([type=hidden]),select,textarea,button"); if (f) f.focus(); };
-  const closeModal = () => { modal.hidden = true; mBody.innerHTML = ""; const c = modalClose; modalClose = null; if (c) c(); };
+  const closeModal = () => { if (mBody.querySelector("[data-busy]") && !confirm("Zdjęcia jeszcze się wysyłają. Przerwać?")) return; modal.hidden = true; mBody.innerHTML = ""; const c = modalClose; modalClose = null; if (c) c(); };
   modal.addEventListener("click", e => { if (e.target === modal || e.target.closest("[data-mclose]")) closeModal(); });
   addEventListener("keydown", e => { if (e.key === "Escape" && !modal.hidden) { e.stopPropagation(); closeModal(); } }, true);
 
@@ -1296,44 +1296,96 @@ KYVELI	49	209,4	7"></textarea>
     c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
     return new Promise(r => c.toBlob(b => r(b || file), "image/jpeg", 0.85));
   };
-  const openUpload = (V, key, label) => {
+  // ---- upload form: drop zone, previews, where to show, remembered author, status per photo, a clear end ----
+  const upErr = (err, name) => err && err.status === 507 ? "na serwerze skończyło się miejsce" : err && err.status === 415 ? "to nie jest zdjęcie JPG, PNG, WebP ani GIF"
+    : err && err.status === 413 ? `plik większy niż ${MAX_MB} MB` : "nie udało się wysłać";
+  const mb = n => (n / 1048576).toLocaleString("pl", {maximumFractionDigits: 1}) + " MB";
+  const savedAuthor = () => { try { return localStorage.getItem("akz-author") || ""; } catch (e) { return ""; } };
+  const keepAuthor = a => { try { a ? localStorage.setItem("akz-author", a) : localStorage.removeItem("akz-author"); } catch (e) {} };
+  const isImg = f => /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name);
+  const openUpload = (V, key, label, firstFiles) => {
     const can = !!(db && assets && uid), direct = !!V.isEvent && canArrange();
-    openModal(`<h2>Dodaj zdjęcia</h2><p class="hint2">${esc(vt(V))}${V.isEvent ? "" : " · " + esc(label)}</p>
-      ${can ? `<form id="uf" class="form one" novalidate>
-        <label>Zdjęcia <small>(najwyżej 50 MB każde)</small><input id="uf-f" type="file" accept="image/*" multiple required></label>
-        <label>Opis <span class="opt">(opcjonalnie — co jest na zdjęciu)</span><input id="uf-c" maxlength="200"></label>
-        <label>Autor zdjęć <span class="opt">(imię i nazwisko pojawi się na zdjęciu)</span><input id="uf-a" maxlength="80" autocomplete="name"></label>
-        <label class="chk"><input type="checkbox" id="uf-k"> Chcę wziąć udział w konkursie fotograficznym <span class="opt">(wymaga podania autora)</span></label>
-        <p class="hint2">${direct ? "Zdjęcia od razu pojawią się w galerii wydarzenia." : "Zdjęcia trafią do administratorów, którzy wybiorą, co pokazać na stronie."}</p>
-        <div class="row"><button type="submit" class="btn">Wyślij</button><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>
-        <div class="bar" id="uf-bar" hidden><i></i></div><p class="hint2" id="uf-s" role="status"></p></form>`
-      : SELF ? `<p>Nie udało się połączyć z serwerem — spróbuj za chwilę.</p><div class="row"><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>`
-      : `<p>Aby dodawać zdjęcia, zaloguj się do Claude i poproś właściciela strony o dostęp „Współtwórca” (Contributor) lub wyższy.</p><div class="row"><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>`}`);
-    if (!can) return;
-    $("#uf").addEventListener("submit", async e => { e.preventDefault();
-      const author = $("#uf-a").value.trim(), contest = $("#uf-k").checked;
-      const all = [...$("#uf-f").files], st = $("#uf-s"); if (!all.length) { st.textContent = "Wybierz co najmniej jedno zdjęcie."; return; }
-      if (contest && !author) { st.textContent = "Wpisz autora zdjęć — bez tego zdjęcia nie mogą wziąć udziału w konkursie."; $("#uf-a").focus(); return; }
-      const big = all.filter(tooBig), files = all.filter(f => !tooBig(f)); if (!files.length) { st.textContent = bigNote(big); return; }
-      const btn = e.target.querySelector("button[type=submit]"); btn.disabled = true; $("#uf-bar").hidden = false;
-      if (direct) { const n = await uploadToGallery(V, files, author, contest, t => { st.textContent = bigNote(big) + t; }, f => { $("#uf-bar i").style.width = (100 * f) + "%"; });
-        $("#uf-bar i").style.width = "100%"; btn.disabled = false; $("#uf-f").value = "";
-        if (n) { st.textContent = `Dodano ${nZdj(n)} do galerii${contest ? " i zgłoszono do konkursu" : ""}.`; if (mode === "event") showEvent(V, true); }
-        return; }
-      const items = [];
-      for (let i = 0; i < files.length; i++) { st.textContent = bigNote(big) + `Wysyłam ${i + 1} z ${files.length}…`; $("#uf-bar i").style.width = (100 * i / files.length) + "%";
-        try { const r = await assets.upload(await shrink(files[i])); items.push({id: r.id, v: V.id, key, label, caption: $("#uf-c").value.trim(), author, ...(contest ? {contest: true} : {}), ts: new Date().toISOString()}); }
-        catch (err) { st.textContent = err.status === 507 ? "Na serwerze skończyło się miejsce — zdjęcie nie zostało zapisane. Daj znać administratorowi."
-          : err.status === 415 ? "To nie jest zdjęcie JPG, PNG, WebP ani GIF: " + files[i].name : err.status === 413 ? `Plik większy niż ${MAX_MB} MB: ` + files[i].name : "Nie udało się wysłać: " + files[i].name; } }
-      $("#uf-bar i").style.width = "100%";
-      if (items.length) { try { const ref = db.doc("submissions/" + uid); const cur0 = await ref.get();
-          const prevItems = cur0.exists ? (cur0.data().items || []) : [];
-          await ref.set({items: [...prevItems, ...items].slice(-800)});
-          st.textContent = `Dziękujemy! Wysłano ${nZdj(items.length)}${contest ? " (zgłoszone do konkursu)" : ""} — czekają na wybór administratora.`;
-        } catch (err) { st.textContent = "Zdjęcia wysłano, ale nie udało się ich zgłosić — spróbuj ponownie."; } }
-      btn.disabled = false; $("#uf-f").value = "";
-    });
+    const where = V.isEvent ? [] : slideKeys(V).filter(k => k !== "log").map(k => [k, keyLabel(V, k)]);
+    if (!can) { openModal(`<h2>Dodaj zdjęcia</h2><p class="hint2">${esc(vt(V))}</p>${SELF ? `<p>Nie udało się połączyć z serwerem — spróbuj za chwilę.</p>`
+      : `<p>Aby dodawać zdjęcia, zaloguj się do Claude i poproś właściciela strony o dostęp „Współtwórca” (Contributor) lub wyższy.</p>`}<div class="row"><button type="button" class="btn ghost" data-mclose>Zamknij</button></div>`); return; }
+    let picked = [];   // {f, url, st: ""|"busy"|"ok"|"err", why}
+    openModal(`<h2>Dodaj zdjęcia</h2><p class="hint2">${esc(vt(V))}${V.isEvent ? "" : ""}</p>
+      <form id="uf" class="form one upf" novalidate>
+        <label class="drop" id="uf-drop"><input id="uf-f" type="file" accept="image/*" multiple hidden>
+          <span class="dico" aria-hidden="true">📷</span>
+          <b class="first"><span class="dsk">Przeciągnij zdjęcia tutaj</span><span class="mob">Dotknij, żeby wybrać zdjęcia</span></b>
+          <span class="first"><span class="dsk">albo <u>kliknij, żeby wybrać</u> z komputera</span><span class="mob">z galerii albo prosto z aparatu</span></span>
+          <b class="more"><span class="dsk">Dodaj więcej — przeciągnij albo kliknij</span><span class="mob">Dotknij, żeby dodać więcej</span></b>
+          <small>JPG, PNG, WebP, HEIC · do ${MAX_MB} MB każde · możesz wybrać wiele naraz</small></label>
+        <div class="upgrid" id="uf-g" hidden></div>
+        <p class="hint2" id="uf-sum" hidden></p>
+        ${where.length ? `<label>Gdzie je pokazać<select id="uf-w">${where.map(([k, l]) => `<option value="${esc(k)}"${k === key ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>` : ""}
+        <label><span>Autor zdjęć <span class="opt">— podpis „fot. …” na zdjęciach</span></span><input id="uf-a" maxlength="80" autocomplete="name" placeholder="Imię i nazwisko" value="${esc(savedAuthor())}"></label>
+        <label><span>Opis <span class="opt">(opcjonalnie)</span></span><input id="uf-c" maxlength="200" placeholder="np. wejście do portu w Bergen"></label>
+        <label class="chk"><input type="checkbox" id="uf-k"> 🏆 Zgłaszam te zdjęcia do konkursu fotograficznego</label>
+        <p class="hint2 upinfo">${direct ? "Zdjęcia od razu pojawią się w galerii." : "Zdjęcia trafią do administratorów — po akceptacji pojawią się na stronie."}</p>
+        <div class="bar" id="uf-bar" hidden><i></i></div><p class="hint2" id="uf-s" role="status" aria-live="polite"></p>
+        <div class="row"><button type="submit" class="btn" id="uf-go" disabled>Wybierz zdjęcia</button><button type="button" class="btn ghost" data-mclose>Anuluj</button></div></form>`,
+      () => picked.forEach(p => URL.revokeObjectURL(p.url)));
+    const form = $("#uf"), inp = $("#uf-f"), drop = $("#uf-drop"), grid = $("#uf-g"), go = $("#uf-go"), st = $("#uf-s"), auth = $("#uf-a"), kon = $("#uf-k");
+    const todo = () => picked.filter(p => p.st !== "ok" && !p.bad);
+    const paint = () => {
+      grid.hidden = !picked.length; drop.classList.toggle("small", !!picked.length);
+      grid.innerHTML = picked.map((p, i) => `<div class="upt ${p.st}${p.bad ? " bad" : ""}" title="${esc(p.f.name)}"><img src="${p.url}" alt="">
+        ${p.st === "busy" ? `<span class="ups">…</span>` : p.st === "ok" ? `<span class="ups">✓</span>` : p.bad || p.st === "err" ? `<span class="upw">${esc(p.bad || p.why)}</span>` : ""}
+        ${p.st !== "ok" && p.st !== "busy" && !form.dataset.busy ? `<button type="button" class="upx" data-rm="${i}" aria-label="Usuń ${esc(p.f.name)}">✕</button>` : ""}</div>`).join("");
+      const n = todo().length, size = todo().reduce((a, p) => a + p.f.size, 0), done = picked.filter(p => p.st === "ok").length, bad = picked.filter(p => p.bad).length;
+      const sum = $("#uf-sum"); sum.hidden = !picked.length;
+      sum.textContent = [n ? `Do wysłania: ${nZdj(n)} (${mb(size)})` : "", done ? `wysłano ${done}` : "", bad ? `${bad} ${plural(bad, "plik pominięty", "pliki pominięte", "plików pominiętych")}` : ""].filter(Boolean).join(" · ");
+      go.disabled = !n || !!form.dataset.busy; go.textContent = form.dataset.busy ? "Wysyłam…" : n ? `Wyślij ${nZdj(n)}` : done ? "Wysłano" : "Wybierz zdjęcia"; };
+    const add = files => { for (const f of files) { if (picked.some(p => p.f.name === f.name && p.f.size === f.size)) continue;
+        picked.push({f, url: URL.createObjectURL(f), st: "", bad: !isImg(f) ? "to nie jest zdjęcie" : tooBig(f) ? `większe niż ${MAX_MB} MB` : ""}); }
+      st.textContent = ""; paint(); };
+    inp.addEventListener("change", () => { add([...inp.files]); inp.value = ""; });
+    ["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(t => drop.addEventListener(t, () => drop.classList.remove("over")));
+    form.addEventListener("dragover", e => e.preventDefault());
+    form.addEventListener("drop", e => { e.preventDefault(); if (!form.dataset.busy && e.dataTransfer.files.length) add([...e.dataTransfer.files]); });
+    grid.addEventListener("click", e => { const b = e.target.closest("[data-rm]"); if (!b) return; const [p] = picked.splice(+b.dataset.rm, 1); URL.revokeObjectURL(p.url); paint(); });
+    kon.addEventListener("change", () => { if (kon.checked && !auth.value.trim()) { st.textContent = "Do konkursu potrzebny jest autor — wpisz imię i nazwisko."; auth.focus(); } else st.textContent = ""; });
+    if (firstFiles && firstFiles.length) add(firstFiles);
+    form.addEventListener("submit", async e => { e.preventDefault();
+      const author = auth.value.trim(), contest = kon.checked, list = todo(), k2 = $("#uf-w") ? $("#uf-w").value : key, label2 = V.isEvent ? label : keyLabel(V, k2);
+      if (!list.length) { st.textContent = "Najpierw wybierz zdjęcia."; return; }
+      if (contest && !author) { st.textContent = "Wpisz autora zdjęć — bez tego zdjęcia nie mogą wziąć udziału w konkursie."; auth.focus(); return; }
+      keepAuthor(author); form.dataset.busy = "1"; $("#uf-bar").hidden = false; paint();
+      const items = [], L = direct ? (evDraft && evDraft.E.id === V.id ? evDraft.items : galItems(V).map(x => ({...x}))) : null; let fail = 0;
+      for (let i = 0; i < list.length; i++) { const p = list[i]; p.st = "busy"; paint(); st.textContent = `Wysyłam ${i + 1} z ${list.length}…`; $("#uf-bar i").style.width = (100 * i / list.length) + "%";
+        try { const blob = await shrink(p.f), r = await assets.upload(blob);
+          if (direct) { const bmp = await createImageBitmap(blob).catch(() => null); if (!L.some(x => x.id === r.id)) L.push(newGalItem(r.id, bmp ? bmp.height / bmp.width : 0.75, author, contest)); }
+          else items.push({id: r.id, v: V.id, key: k2, label: label2, caption: $("#uf-c").value.trim(), author, ...(contest ? {contest: true} : {}), ts: new Date().toISOString()});
+          p.st = "ok"; }
+        catch (err) { p.st = "err"; p.why = upErr(err); fail++; } }
+      $("#uf-bar i").style.width = "100%"; let saved = true;
+      try { if (direct) { if (list.some(p => p.st === "ok")) await saveGallery(V, L, true); }
+        else if (items.length) { const ref = db.doc("submissions/" + uid), cur0 = await ref.get();
+          await ref.set({items: [...(cur0.exists ? cur0.data().items || [] : []), ...items].slice(-800)}); } }
+      catch (err) { saved = false; list.forEach(p => { if (p.st === "ok") { p.st = "err"; p.why = "nie zapisano — spróbuj jeszcze raz"; } }); }
+      delete form.dataset.busy; paint();
+      const ok = list.filter(p => p.st === "ok").length;
+      if (ok && !fail && saved) { if (direct && mode === "event") showEvent(V, true);
+        mBody.innerHTML = `<div class="updone"><div class="big">✓</div><h2>${direct ? `Dodano ${nZdj(ok)}` : `Dziękujemy! Wysłano ${nZdj(ok)}`}</h2>
+          <p>${direct ? "Są już w galerii." : "Administratorzy przejrzą je i pokażą na stronie — zwykle w ciągu kilku dni."}${contest ? " Zdjęcia biorą udział w konkursie 🏆." : ""}</p>
+          <div class="row"><button type="button" class="btn" id="uf-more">Dodaj kolejne</button><button type="button" class="btn ghost" data-mclose>Zamknij</button></div></div>`;
+        $("#uf-more").addEventListener("click", () => openUpload(V, k2, label)); $("#uf-more").focus(); return; }
+      st.textContent = !saved ? "Nie udało się zapisać — sprawdź połączenie i kliknij „Wyślij” jeszcze raz."
+        : `Wysłano ${ok} z ${list.length}. ${fail ? "Zdjęcia oznaczone na czerwono nie przeszły — kliknij „Wyślij”, żeby spróbować ponownie, albo usuń je ✕." : ""}`;
+      if (direct && ok && mode === "event") showEvent(V, true); });
+    if (!firstFiles || !firstFiles.length) drop.focus();
   };
+  // drop photos straight onto a slide or an event page: opens the form with them already picked
+  { let dropSec = null; const secOf = e => { const s = e.target.closest && e.target.closest(".step"); return s && s.querySelector("[data-up]") ? s : null; };
+    const hasFiles = e => [...(e.dataTransfer && e.dataTransfer.types || [])].includes("Files");
+    const mark = s => { if (dropSec === s) return; if (dropSec) dropSec.classList.remove("dropping"); dropSec = s; if (s) s.classList.add("dropping"); };
+    addEventListener("dragover", e => { if (!hasFiles(e) || !modal.hidden || boardEditing) return; e.preventDefault(); const s = secOf(e); e.dataTransfer.dropEffect = s ? "copy" : "none"; mark(s); });
+    addEventListener("dragleave", e => { if (!e.relatedTarget) mark(null); });
+    addEventListener("drop", e => { if (!hasFiles(e) || !modal.hidden || boardEditing) return; e.preventDefault(); const s = secOf(e); mark(null); if (!s) return;
+      const [vid, key] = s.querySelector("[data-up]").dataset.up.split("|"), V = ENT(vid); if (V) openUpload(V, key, keyLabel(V, key), [...e.dataTransfer.files]); }); }
 
   // ---- persisting edits ----
   const persistVoyage = async (V, mutate) => {
@@ -1749,7 +1801,7 @@ KYVELI	49	209,4	7"></textarea>
     stepsEl.innerHTML = `<section class="step evpage"><div class="kick">${E.general ? "Wydarzenia klubowe" + (solo ? "" : " · " + esc(etName(E.type))) : esc(evMeta(E))}</div><h1>${E.general && !solo ? "Inne zdjęcia · " + esc(etName(E.type)) : esc(vt(E))}</h1>
       ${E.general ? (etDesc(E.type) ? `<p class="desc">${esc(etDesc(E.type))}</p>` : "") + `<p class="hint2">${solo ? "Wspólna galeria — nie ma jeszcze osobnych edycji." : "Zdjęcia, które nie należą do żadnej konkretnej edycji."}</p>` : E.desc ? `<p class="desc">${esc(E.desc)}</p>` : ""}
       <div class="stools">
-        <button type="button" class="tbtn${canArrange() && !editOn() ? " open" : ""}" data-up="${esc(E.id)}|${EKEY}">Dodaj zdjęcia</button>
+        <button type="button" class="tbtn up" data-up="${esc(E.id)}|${EKEY}">📷 Dodaj zdjęcia</button>
         ${canArrange() && items.length ? `<button type="button" class="tbtn ${editOn() ? "ed" : "open"}" id="ev-man" aria-pressed="${evManage}">${evManage ? "Gotowe" : "Zarządzaj zdjęciami"}</button>` : ""}
         ${editOn() && !E.general ? `<button type="button" class="tbtn ed" data-eved="${esc(E.id)}">Edytuj wydarzenie</button>` : ""}
         ${editOn() && E.general ? `<button type="button" class="tbtn ed" data-tet="${E.type}">Edytuj nazwę i opis</button><a class="tbtn ed" href="#admin" data-atab="events" data-newtype="${E.type}">Dodaj edycję</a>` : ""}
@@ -2010,6 +2062,9 @@ KYVELI	49	209,4	7"></textarea>
     if (mode === "home" || mode === "series" || NOMAP.includes(mode)) routeTo(); else if (mode === "admin") { renderList(); renderQueue(); }
     else if (mode === "archive" && modal.hidden) rerender(true);
     else if (mode === "present" && seenData <= 2) rerender(true); };
+  // pages without a map (home, events, contest) are drawn right away; the page starts with body.nomap so the map never flashes
+  { const h0 = decodeURIComponent(location.hash.slice(1));
+    if (!h0 || /^(wydarzeni|konkurs)/.test(h0)) { try { routeTo(); } catch (e) { console.warn(e); } } else setNoMap(false); }
   map.on("load", async () => {
     routeTo();
     const C = window.claude; if (!C || !C.use) return;

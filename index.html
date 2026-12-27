@@ -449,9 +449,36 @@ ul.alist li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;paddin
 ul.alist a{color:var(--ink);font-weight:600}
 details.agroup>.link{display:inline-block;margin:4px 12px 12px}
 details.agroup>.hint2{padding:0 12px}
+
+/* upload form */
+.tbtn.up{background:var(--pin);border-color:var(--pin);color:#fff;font-weight:600}
+.tbtn.up:hover{filter:brightness(1.1)}
+.upf .drop{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;padding:28px 16px;border:2px dashed #3a5468;border-radius:14px;background:rgba(13,26,37,.5);cursor:pointer;transition:border-color .15s,background .15s}
+.upf .drop:hover,.upf .drop:focus-within,.upf .drop.over{border-color:var(--pin);background:rgba(232,72,58,.08)}
+.upf .drop .dico{font-size:34px;line-height:1}.upf .drop b{font-size:18px}.upf .drop u{color:#ffb4ab}.upf .drop small{color:var(--mute);margin-top:4px}
+.upf .drop.small{flex-direction:row;flex-wrap:wrap;justify-content:center;padding:12px;gap:8px}.upf .drop.small .dico{font-size:20px}.upf .drop.small b{font-size:15px}.upf .drop.small small{display:none}
+.upf .drop .more,.upf .drop.small .first{display:none}.upf .drop.small .more{display:inline}
+@media(hover:none){.upf .dsk{display:none}}@media(hover:hover){.upf .mob{display:none}}
+.upf>.row{position:sticky;bottom:-22px;margin:0 -22px -22px;padding:12px 22px 22px;background:var(--panel);border-top:1px solid var(--line);z-index:2}
+.upgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px;max-height:280px;overflow:auto;padding:2px}
+.upt{position:relative;aspect-ratio:1;border-radius:8px;overflow:hidden;background:#0d1a25}
+.upt img{width:100%;height:100%;object-fit:cover;display:block}
+.upt.busy img{opacity:.5}.upt.ok img{opacity:.75}
+.upt.bad img,.upt.err img{opacity:.35;filter:grayscale(1)}.upt.bad,.upt.err{outline:2px solid var(--pin)}
+.upt .ups{position:absolute;inset:auto 6px 6px auto;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#0b1520;color:#fff;font-weight:700}
+.upt.ok .ups{background:#2e8b57}
+.upt .upw{position:absolute;left:0;right:0;bottom:0;padding:4px 6px;background:rgba(160,30,20,.92);color:#fff;font-size:11px;line-height:1.2}
+.upt .upx{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;font-size:13px}
+.upt .upx:hover,.upt .upx:focus-visible{background:var(--pin)}
+.upinfo{margin:0}.upf #uf-s:empty{display:none}
+.updone{text-align:center;display:grid;gap:12px;justify-items:center;padding:8px 0}
+.updone .big{width:64px;height:64px;border-radius:50%;background:#2e8b57;color:#fff;font-size:34px;display:grid;place-items:center}
+.updone .row{justify-content:center}
+.step.dropping{outline:3px dashed var(--pin);outline-offset:-10px}
+.step.dropping::after{content:"Upuść, żeby dodać zdjęcia";position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--pin);color:#fff;padding:10px 18px;border-radius:22px;font:600 15px Barlow,sans-serif;z-index:50;pointer-events:none}
 </style>
 </head>
-<body>
+<body class="nomap">
 <div id="map" role="img" aria-label="Mapa tras wypraw"></div>
 <main class="steps" id="steps"></main>
 <div id="split" role="separator" aria-orientation="vertical" aria-label="Szerokość panelu — przeciągnij; dwuklik przywraca domyślną" tabindex="0"></div>

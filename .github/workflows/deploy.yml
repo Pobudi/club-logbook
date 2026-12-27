@@ -61,7 +61,7 @@ jobs:
 
       - name: Check the live site
         env:
-          DOMAIN: ${{ vars.SITE_DOMAIN || 'akz.ai4es.xyz' }}
+          DOMAIN: ${{ vars.SITE_DOMAIN || 'keja-rejsy.pl' }}
         run: |
           for i in $(seq 1 10); do curl -fsS "https://$DOMAIN/healthz" && exit 0; sleep 3; done
           exit 1

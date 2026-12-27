@@ -60,6 +60,8 @@ jobs:
           ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "$TARGET" "$GITHUB_SHA"
 
       - name: Check the live site
+        env:
+          DOMAIN: ${{ vars.SITE_DOMAIN || 'akz.ai4es.xyz' }}
         run: |
-          for i in $(seq 1 10); do curl -fsS https://akz.ai4es.xyz/healthz && exit 0; sleep 3; done
+          for i in $(seq 1 10); do curl -fsS "https://$DOMAIN/healthz" && exit 0; sleep 3; done
           exit 1

@@ -6,7 +6,7 @@ dependency-free Node server (`server/server.js`) that stores documents and photo
 the Dockerfile injects it into `index.html`. Keep both runtimes working: don't call the server
 directly from `app.js` except behind `SELF`.
 
-UI text is Polish. Pushing to `main` deploys to https://akz.ai4es.xyz (see `.github/workflows/deploy.yml`).
+UI text is Polish. Pushing to `main` deploys to https://keja-rejsy.pl (old address akz.ai4es.xyz redirects there) (see `.github/workflows/deploy.yml`).
 
 Before committing:
 - `node --check server/server.js && node -e "new Function(require('fs').readFileSync('app.js','utf8'))"`

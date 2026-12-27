@@ -22,6 +22,9 @@ main() {
   fi
 
   test -f .env || { echo "missing .env (copy .env.example and set AKZ_ADMIN_PASSWORD)"; exit 1; }
+  # the site's domain: AKZ_DOMAIN in .env (keja-rejsy.pl on the new VM), else the old one
+  local DOMAIN; DOMAIN=$(sed -n 's/^AKZ_DOMAIN=//p' .env | tail -n 1 | tr -d '"\r ')
+  DOMAIN=${DOMAIN:-akz.ai4es.xyz}
 
   sudo docker compose up -d --build --remove-orphans
   sudo docker image prune -f >/dev/null
@@ -40,14 +43,14 @@ main() {
   echo "== app answers on localhost:8090"
 
   # nginx must forward the domain to that same port (a mismatch shows up as 502)
-  sudo python3 deploy/nginx_akz.py akz.ai4es.xyz 8090
+  sudo python3 deploy/nginx_akz.py "$DOMAIN" 8090
   local code=""
   for _ in $(seq 1 10); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' --resolve akz.ai4es.xyz:443:127.0.0.1 https://akz.ai4es.xyz/healthz || true)
+    code=$(curl -s -o /dev/null -w '%{http_code}' --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/healthz" || true)
     [ "$code" = 200 ] && break
     sleep 2
   done
-  echo "== https://akz.ai4es.xyz/healthz through nginx: $code"
+  echo "== https://$DOMAIN/healthz through nginx: $code"
   if [ "$code" != 200 ]; then
     echo "== nginx error log:"; sudo tail -n 8 /var/log/nginx/error.log || true
     return 1

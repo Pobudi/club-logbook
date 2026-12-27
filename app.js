@@ -1476,22 +1476,52 @@ KYVELI	49	209,4	7"></textarea>
   // home and edition texts
   // landing page pictures: chosen by an admin (site/texts.doors), otherwise automatic
   const DOORS = {rejsy: "Rejsy morskie", wydarzenia: "Inne wydarzenia"};
-  const doorImg = (k, auto) => { const id = ((TEXTS || {}).doors || {})[k]; return id ? urlOf(id) : auto; };
-  const openDoorImg = k => { const cur = ((TEXTS || {}).doors || {})[k];
+  // stored as site/texts.doors[k] = {id?, author?, x?, y?}  (older copies: just the photo id)
+  const doorCfg = k => { const c = ((TEXTS || {}).doors || {})[k]; return typeof c === "string" ? {id: c} : {...(c || {})}; };
+  const doorAuto = {};
+  const doorPos = c => `${c.x ?? 50}% ${c.y ?? 50}%`;
+  const doorPic = (k, auto) => { doorAuto[k] = auto; const c = doorCfg(k), src = c.id ? urlOf(c.id) : auto;
+    return `<span class="dpic"><img src="${esc(src)}" alt="" style="object-position:${doorPos(c)}">${c.author ? `<span class="bcr">fot. ${esc(c.author)}</span>` : ""}</span>`; };
+  const openDoorImg = k => { let c = doorCfg(k);
     openModal(`<h2>Zdjęcie · ${esc(DOORS[k])}</h2><div class="form one upf">
-      <img class="doorprev" id="d-prev" src="${cur ? urlOf(cur) : ""}" alt=""${cur ? "" : " hidden"}>
-      <p class="hint2">${cur ? "Wybrane przez administratora." : "Teraz wybierane automatycznie (okładka najnowszego " + (k === "rejsy" ? "rejsu" : "wydarzenia") + ")."} Najlepiej poziome zdjęcie — kafelek ma proporcje 16:9.</p>
-      <label class="drop small"><input id="d-f" type="file" accept="image/*" hidden><span class="dico" aria-hidden="true">📷</span><b>Wybierz zdjęcie z komputera lub telefonu</b></label>
-      <div class="row">${cur ? `<button type="button" class="btn ghost" id="d-auto">Przywróć automatyczne</button>` : ""}<button type="button" class="btn ghost" data-mclose>Zamknij</button></div>
-      <p class="hint2" id="d-st" role="status"></p></div>`);
-    const save = async id => { const n = JSON.parse(JSON.stringify(TEXTS || {})); n.doors = {...(n.doors || {})}; if (id) n.doors[k] = id; else delete n.doors[k];
-      await db.doc("site/texts").set(n); TEXTS = n; };
-    $("#d-f").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return; const st = $("#d-st");
+      <div class="doorprev" id="d-box"><img id="d-prev" src="${esc(c.id ? urlOf(c.id) : doorAuto[k] || "")}" alt="" draggable="false" style="object-position:${doorPos(c)}"><span class="bcr" id="d-cr"${c.author ? "" : " hidden"}>fot. ${esc(c.author || "")}</span></div>
+      <p class="hint2" id="d-info"></p>
+      <label><span>Autor zdjęcia <span class="opt">— podpis „fot. …” na kafelku</span></span><input id="d-a" maxlength="80" placeholder="Imię i nazwisko" value="${esc(c.author || "")}"></label>
+      <label class="drop small"><input id="d-f" type="file" accept="image/*" hidden><span class="dico" aria-hidden="true">📷</span><b>Wybierz inne zdjęcie z komputera lub telefonu</b></label>
+      <p class="hint2" id="d-st" role="status"></p>
+      <div class="row"><button type="button" class="btn ghost" id="d-auto"${c.id ? "" : " hidden"}>Przywróć automatyczne</button><button type="button" class="btn" data-mclose>Gotowe</button></div></div>`,
+      () => routeTo());
+    const box = $("#d-box"), img = $("#d-prev"), st = $("#d-st");
+    const info = () => { $("#d-info").textContent = (c.id ? "Zdjęcie wybrane przez administratora." : "Teraz zdjęcie wybierane automatycznie (okładka najnowszego " + (k === "rejsy" ? "rejsu" : "wydarzenia") + ").")
+      + " Przeciągnij zdjęcie myszką albo palcem, żeby ustawić kadr — zapisuje się samo."; };
+    info();
+    let saveT = null;
+    const save = (now) => { clearTimeout(saveT); saveT = setTimeout(async () => {
+      const n = JSON.parse(JSON.stringify(TEXTS || {})); n.doors = {...(n.doors || {})};
+      const v = {}; if (c.id) v.id = c.id; if (c.author) v.author = c.author; if (c.x != null && c.x !== 50) v.x = c.x; if (c.y != null && c.y !== 50) v.y = c.y;
+      if (Object.keys(v).length) n.doors[k] = v; else delete n.doors[k];
+      try { await db.doc("site/texts").set(n); TEXTS = n; st.textContent = "Zapisano ✓"; } catch (e) { st.textContent = "Nie udało się zapisać — spróbuj jeszcze raz."; } }, now ? 0 : 500); };
+    // drag to reframe: move object-position by the share of the overflowing side
+    let drag = null;
+    box.addEventListener("pointerdown", e => { if (e.button !== 0 || !img.naturalWidth) return; e.preventDefault(); box.setPointerCapture(e.pointerId);
+      const bw = box.clientWidth, bh = box.clientHeight, sc = Math.max(bw / img.naturalWidth, bh / img.naturalHeight);
+      drag = {x0: e.clientX, y0: e.clientY, cx: c.x ?? 50, cy: c.y ?? 50, ox: img.naturalWidth * sc - bw, oy: img.naturalHeight * sc - bh}; box.classList.add("dragging"); });
+    box.addEventListener("pointermove", e => { if (!drag) return;
+      const cl = v => Math.round(Math.min(100, Math.max(0, v)) * 10) / 10;
+      if (drag.ox > 1) c.x = cl(drag.cx - (e.clientX - drag.x0) / drag.ox * 100);
+      if (drag.oy > 1) c.y = cl(drag.cy - (e.clientY - drag.y0) / drag.oy * 100);
+      img.style.objectPosition = doorPos(c); });
+    const end = () => { if (!drag) return; drag = null; box.classList.remove("dragging"); st.textContent = "Zapisuję…"; save(true); };
+    box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
+    $("#d-a").addEventListener("input", e => { c.author = e.target.value.trim(); $("#d-cr").hidden = !c.author; $("#d-cr").textContent = "fot. " + c.author; st.textContent = ""; save(); });
+    $("#d-f").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return;
       if (tooBig(f)) { st.textContent = `Plik większy niż ${MAX_MB} MB.`; return; }
       st.textContent = "Wysyłam…";
-      try { const r = await assets.upload(await shrink(f)); await save(r.id); closeModal(); routeTo(); }
+      try { const r = await assets.upload(await shrink(f)); c = {id: r.id, author: c.author}; img.src = urlOf(r.id); img.style.objectPosition = doorPos(c);
+        $("#d-auto").hidden = false; info(); save(true); }
       catch (err) { st.textContent = "Nie udało się: " + upErr(err) + "."; } });
-    const au = $("#d-auto"); if (au) au.addEventListener("click", async () => { try { await save(null); closeModal(); routeTo(); } catch (e) { $("#d-st").textContent = "Nie udało się zapisać."; } });
+    $("#d-auto").addEventListener("click", () => { c = {}; $("#d-a").value = ""; $("#d-cr").hidden = true; img.src = doorAuto[k] || ""; img.style.objectPosition = doorPos(c);
+      $("#d-auto").hidden = true; info(); st.textContent = "Zapisuję…"; save(true); });
   };
   const openTextEditor = gkey => {
     const g = gkey ? seriesList().find(x => x.key === gkey) : null, T = TEXTS || {}, ser = (T.series || {})[gkey] || {};
@@ -1759,9 +1789,9 @@ KYVELI	49	209,4	7"></textarea>
     stepsEl.innerHTML = `<section class="step landing"><div class="kick">${esc(TEXTS.kick || "Dziennik klubowy")}</div><h1>${esc(TEXTS.title || "AKŻ AGH")}</h1>${TEXTS.intro ? `<p class="sub">${esc(TEXTS.intro)}</p>` : ""}
       ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-te="">Edytuj teksty</button></div>` : ""}
       <div class="doors">
-        <a class="door" href="#rejsy"><img src="${doorImg("rejsy", VOY[0] ? coverOf(VOY[0], 0) : PH(0))}" alt=""><span class="in"><span class="kick">${nRejs(t.legs)} · ${fmt(t.nm)} Mm</span><b>Rejsy morskie</b>
+        <a class="door" href="#rejsy">${doorPic("rejsy", VOY[0] ? coverOf(VOY[0], 0) : PH(0))}<span class="in"><span class="kick">${nRejs(t.legs)} · ${fmt(t.nm)} Mm</span><b>Rejsy morskie</b>
           <span class="full">Mapa wypraw, trasy, jachty i zdjęcia z rejsów</span></span></a>
-        <a class="door" href="#wydarzenia"><img src="${doorImg("wydarzenia", lastE ? evCover(lastE) : PH(7))}" alt=""><span class="in"><span class="kick">${EVT.length} ${plural(EVT.length, "wydarzenie", "wydarzenia", "wydarzeń")} · ${nZdj(nPhotos)}</span><b>Inne wydarzenia</b>
+        <a class="door" href="#wydarzenia">${doorPic("wydarzenia", lastE ? evCover(lastE) : PH(7))}<span class="in"><span class="kick">${EVT.length} ${plural(EVT.length, "wydarzenie", "wydarzenia", "wydarzeń")} · ${nZdj(nPhotos)}</span><b>Inne wydarzenia</b>
           <span class="full">${ETYPES.slice(0, 5).map(x => esc(etName(x.key))).join(", ")} i inne — zdjęcia z życia klubu</span></span></a>
       </div>
       ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-door="rejsy">Zmień zdjęcie „Rejsy morskie”</button><button type="button" class="tbtn ed" data-door="wydarzenia">Zmień zdjęcie „Inne wydarzenia”</button></div>` : ""}

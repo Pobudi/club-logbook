@@ -470,7 +470,8 @@ details.agroup>.hint2{padding:0 12px}
 .upt .upw{position:absolute;left:0;right:0;bottom:0;padding:4px 6px;background:rgba(160,30,20,.92);color:#fff;font-size:11px;line-height:1.2}
 .upt .upx{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(0,0,0,.65);color:#fff;cursor:pointer;font-size:13px}
 .upt .upx:hover,.upt .upx:focus-visible{background:var(--pin)}
-.upinfo{margin:0}.doorprev{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px}.upf #uf-s:empty{display:none}
+.upinfo{margin:0}.doorprev{position:relative;aspect-ratio:16/9;border-radius:8px;overflow:hidden;cursor:grab;touch-action:none;user-select:none;outline:2px dashed transparent}.doorprev:hover{outline-color:var(--line)}.doorprev.dragging{cursor:grabbing;outline-color:var(--pin)}.doorprev img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.door .dpic{position:relative;display:block}.upf #uf-s:empty{display:none}
 .updone{text-align:center;display:grid;gap:12px;justify-items:center;padding:8px 0}
 .updone .big{width:64px;height:64px;border-radius:50%;background:#2e8b57;color:#fff;font-size:34px;display:grid;place-items:center}
 .updone .row{justify-content:center}

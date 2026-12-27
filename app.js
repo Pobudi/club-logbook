@@ -721,7 +721,7 @@ new Promise((res, rej) => { if (window.SEED && window.BASE && window.maplibregl)
     const V = VOY.find(v => v.id === h); V ? showStory([V], false) : showLanding();
   };
   stepsEl.addEventListener("click", e => {
-    if (e.target.closest("[data-home]")) { location.hash = ""; return; }
+    if (e.target.closest("[data-home]")) { location.hash = "rejsy"; return; }
     const b = e.target.closest(".board .bi"); if (!b) return;
     openLbFrom(b.closest(".board"), b);
   });
@@ -1475,7 +1475,7 @@ KYVELI	49	209,4	7"></textarea>
   };
   // home and edition texts
   // landing page pictures: chosen by an admin (site/texts.doors), otherwise automatic
-  const DOORS = {rejsy: "Rejsy morskie", wydarzenia: "Wydarzenia klubowe"};
+  const DOORS = {rejsy: "Rejsy morskie", wydarzenia: "Inne wydarzenia"};
   const doorImg = (k, auto) => { const id = ((TEXTS || {}).doors || {})[k]; return id ? urlOf(id) : auto; };
   const openDoorImg = k => { const cur = ((TEXTS || {}).doors || {})[k];
     openModal(`<h2>Zdjęcie · ${esc(DOORS[k])}</h2><div class="form one upf">
@@ -1761,10 +1761,10 @@ KYVELI	49	209,4	7"></textarea>
       <div class="doors">
         <a class="door" href="#rejsy"><img src="${doorImg("rejsy", VOY[0] ? coverOf(VOY[0], 0) : PH(0))}" alt=""><span class="in"><span class="kick">${nRejs(t.legs)} · ${fmt(t.nm)} Mm</span><b>Rejsy morskie</b>
           <span class="full">Mapa wypraw, trasy, jachty i zdjęcia z rejsów</span></span></a>
-        <a class="door" href="#wydarzenia"><img src="${doorImg("wydarzenia", lastE ? evCover(lastE) : PH(7))}" alt=""><span class="in"><span class="kick">${EVT.length} ${plural(EVT.length, "wydarzenie", "wydarzenia", "wydarzeń")} · ${nZdj(nPhotos)}</span><b>Wydarzenia klubowe</b>
+        <a class="door" href="#wydarzenia"><img src="${doorImg("wydarzenia", lastE ? evCover(lastE) : PH(7))}" alt=""><span class="in"><span class="kick">${EVT.length} ${plural(EVT.length, "wydarzenie", "wydarzenia", "wydarzeń")} · ${nZdj(nPhotos)}</span><b>Inne wydarzenia</b>
           <span class="full">${ETYPES.slice(0, 5).map(x => esc(etName(x.key))).join(", ")} i inne — zdjęcia z życia klubu</span></span></a>
       </div>
-      ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-door="rejsy">Zmień zdjęcie „Rejsy morskie”</button><button type="button" class="tbtn ed" data-door="wydarzenia">Zmień zdjęcie „Wydarzenia klubowe”</button></div>` : ""}
+      ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-door="rejsy">Zmień zdjęcie „Rejsy morskie”</button><button type="button" class="tbtn ed" data-door="wydarzenia">Zmień zdjęcie „Inne wydarzenia”</button></div>` : ""}
       <a class="contestbar" href="#konkurs"><b>🏆 Konkurs fotograficzny</b><span>${nC ? nZdj(nC) + " w konkursie" : "Dodając zdjęcie, zaznacz „Chcę wziąć udział w konkursie”"}</span></a>
     </section>`;
     scrollTo(0, 0);
@@ -1777,8 +1777,7 @@ KYVELI	49	209,4	7"></textarea>
       <div class="series">${ETYPES.map(x => { const Es = evsOf(x.key), c = typeCover(x.key), n = typePhotos(x.key);
         return `<a class="stile${Es.length || n ? "" : " quiet"}" href="#wydarzenia-${x.key}">${c ? `<img src="${c}" alt="" loading="lazy">` : `<span class="noimg" aria-hidden="true"></span>`}
           <span class="in"><span class="kick">${Es.length ? `${Es.length} ${plural(Es.length, "edycja", "edycje", "edycji")}` : "wspólna galeria"}</span><b>${esc(etName(x.key))}</b>
-          <span class="sline">${n ? nZdj(n) : "bez zdjęć — dodaj pierwsze"}</span></span></a>`; }).join("")}</div>
-      <a class="contestbar" href="#konkurs"><b>🏆 Konkurs fotograficzny</b><span>Zobacz zdjęcia zgłoszone do konkursu</span></a></section>`;
+          <span class="sline">${n ? nZdj(n) : "bez zdjęć — dodaj pierwsze"}</span></span></a>`; }).join("")}</div></section>`;
     scrollTo(0, 0);
   };
   const showEtype = k => {

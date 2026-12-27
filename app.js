@@ -1474,6 +1474,25 @@ KYVELI	49	209,4	7"></textarea>
     });
   };
   // home and edition texts
+  // landing page pictures: chosen by an admin (site/texts.doors), otherwise automatic
+  const DOORS = {rejsy: "Rejsy morskie", wydarzenia: "Wydarzenia klubowe"};
+  const doorImg = (k, auto) => { const id = ((TEXTS || {}).doors || {})[k]; return id ? urlOf(id) : auto; };
+  const openDoorImg = k => { const cur = ((TEXTS || {}).doors || {})[k];
+    openModal(`<h2>Zdjęcie · ${esc(DOORS[k])}</h2><div class="form one upf">
+      <img class="doorprev" id="d-prev" src="${cur ? urlOf(cur) : ""}" alt=""${cur ? "" : " hidden"}>
+      <p class="hint2">${cur ? "Wybrane przez administratora." : "Teraz wybierane automatycznie (okładka najnowszego " + (k === "rejsy" ? "rejsu" : "wydarzenia") + ")."} Najlepiej poziome zdjęcie — kafelek ma proporcje 16:9.</p>
+      <label class="drop small"><input id="d-f" type="file" accept="image/*" hidden><span class="dico" aria-hidden="true">📷</span><b>Wybierz zdjęcie z komputera lub telefonu</b></label>
+      <div class="row">${cur ? `<button type="button" class="btn ghost" id="d-auto">Przywróć automatyczne</button>` : ""}<button type="button" class="btn ghost" data-mclose>Zamknij</button></div>
+      <p class="hint2" id="d-st" role="status"></p></div>`);
+    const save = async id => { const n = JSON.parse(JSON.stringify(TEXTS || {})); n.doors = {...(n.doors || {})}; if (id) n.doors[k] = id; else delete n.doors[k];
+      await db.doc("site/texts").set(n); TEXTS = n; };
+    $("#d-f").addEventListener("change", async e => { const f = e.target.files[0]; if (!f) return; const st = $("#d-st");
+      if (tooBig(f)) { st.textContent = `Plik większy niż ${MAX_MB} MB.`; return; }
+      st.textContent = "Wysyłam…";
+      try { const r = await assets.upload(await shrink(f)); await save(r.id); closeModal(); routeTo(); }
+      catch (err) { st.textContent = "Nie udało się: " + upErr(err) + "."; } });
+    const au = $("#d-auto"); if (au) au.addEventListener("click", async () => { try { await save(null); closeModal(); routeTo(); } catch (e) { $("#d-st").textContent = "Nie udało się zapisać."; } });
+  };
   const openTextEditor = gkey => {
     const g = gkey ? seriesList().find(x => x.key === gkey) : null, T = TEXTS || {}, ser = (T.series || {})[gkey] || {};
     openModal(`<h2>Edycja · ${g ? esc(g.name) : "strona główna"}</h2><div class="form one">
@@ -1490,6 +1509,7 @@ KYVELI	49	209,4	7"></textarea>
     if (up) { const [vid, key] = up.dataset.up.split("|"); const V = ENT(vid); if (V) openUpload(V, key, keyLabel(V, key)); }
     if (ed) { const [vid, key] = ed.dataset.ed.split("|"); const V = VOY.find(v => v.id === vid); if (V) openEditor(V, key); }
     if (te) openTextEditor(te.dataset.te);
+    const dr = e.target.closest("[data-door]"); if (dr) openDoorImg(dr.dataset.door);
     const po = e.target.closest("[data-ports]");
     if (po) { const V = VOY.find(v => v.id === po.dataset.ports); if (V) openPorts(V.id); }
     const bo = e.target.closest("[data-board]");
@@ -1739,11 +1759,12 @@ KYVELI	49	209,4	7"></textarea>
     stepsEl.innerHTML = `<section class="step landing"><div class="kick">${esc(TEXTS.kick || "Dziennik klubowy")}</div><h1>${esc(TEXTS.title || "AKŻ AGH")}</h1>${TEXTS.intro ? `<p class="sub">${esc(TEXTS.intro)}</p>` : ""}
       ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-te="">Edytuj teksty</button></div>` : ""}
       <div class="doors">
-        <a class="door" href="#rejsy"><img src="${VOY[0] ? coverOf(VOY[0], 0) : PH(0)}" alt=""><span class="in"><span class="kick">${nRejs(t.legs)} · ${fmt(t.nm)} Mm</span><b>Rejsy morskie</b>
+        <a class="door" href="#rejsy"><img src="${doorImg("rejsy", VOY[0] ? coverOf(VOY[0], 0) : PH(0))}" alt=""><span class="in"><span class="kick">${nRejs(t.legs)} · ${fmt(t.nm)} Mm</span><b>Rejsy morskie</b>
           <span class="full">Mapa wypraw, trasy, jachty i zdjęcia z rejsów</span></span></a>
-        <a class="door" href="#wydarzenia"><img src="${lastE ? evCover(lastE) : PH(7)}" alt=""><span class="in"><span class="kick">${EVT.length} ${plural(EVT.length, "wydarzenie", "wydarzenia", "wydarzeń")} · ${nZdj(nPhotos)}</span><b>Wydarzenia klubowe</b>
+        <a class="door" href="#wydarzenia"><img src="${doorImg("wydarzenia", lastE ? evCover(lastE) : PH(7))}" alt=""><span class="in"><span class="kick">${EVT.length} ${plural(EVT.length, "wydarzenie", "wydarzenia", "wydarzeń")} · ${nZdj(nPhotos)}</span><b>Wydarzenia klubowe</b>
           <span class="full">${ETYPES.slice(0, 5).map(x => esc(etName(x.key))).join(", ")} i inne — zdjęcia z życia klubu</span></span></a>
       </div>
+      ${editOn() ? `<div class="stools"><button type="button" class="tbtn ed" data-door="rejsy">Zmień zdjęcie „Rejsy morskie”</button><button type="button" class="tbtn ed" data-door="wydarzenia">Zmień zdjęcie „Wydarzenia klubowe”</button></div>` : ""}
       <a class="contestbar" href="#konkurs"><b>🏆 Konkurs fotograficzny</b><span>${nC ? nZdj(nC) + " w konkursie" : "Dodając zdjęcie, zaznacz „Chcę wziąć udział w konkursie”"}</span></a>
     </section>`;
     scrollTo(0, 0);
